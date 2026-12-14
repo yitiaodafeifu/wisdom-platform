@@ -184,6 +184,7 @@
     sun: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/></svg>',
     meal: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2v0a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/></svg>',
     fitness: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6.5 6.5 11 11"/><path d="m21 21-1-1"/><path d="m3 3 1 1"/><path d="m18 22 4-4"/><path d="m2 6 4-4"/><path d="m3 10 7-7"/><path d="m14 21 7-7"/></svg>',
+    sport: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 8L9 4l-3 8H2"/></svg>',
     sleep: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/></svg>',
     heart: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>',
     pill: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7Z"/><path d="m8.5 8.5 7 7"/></svg>',
@@ -1085,6 +1086,24 @@
       `;
     }
 
+    if (m.id === 'sports') {
+      const rec = D.buildSportRecommendation(state.sports.prefs || {}, state.weather);
+      const sLog = state.sports.logs[today];
+      return `
+        <article class="glass-card interactive module-card ${m.span} stagger-item" style="${delayStyle}" data-open-modal="sports">
+          <div class="card-header">
+            ${iconChipHtml(m.icon, m.color)}
+            <div class="card-title-group">
+              <div class="card-title">运动 · ${esc(sLog ? (sLog.activity || '已运动') : rec.pick.name)}</div>
+              <div class="card-subtitle">${sLog ? '今日已运动' : `建议 ${rec.pick.min} 分钟`}</div>
+            </div>
+            ${reorderHtml}
+          </div>
+          <div style="font-size:13px;color:var(--text-secondary);line-height:1.5;">${sLog ? `今天：${esc(sLog.activity)}${sLog.minutes ? ' · ' + sLog.minutes + ' 分钟' : ''}` : esc(rec.pick.tips)}</div>
+        </article>
+      `;
+    }
+
     // entertainment
     const entLog = state.entertainment.logs[today];
     const pick = D.LEISURE_PICKS[new Date().getDate() % D.LEISURE_PICKS.length];
@@ -1578,6 +1597,10 @@
             <label class="field-label">环境</label>
             <button type="button" class="filter-pill ${prefs.quiet ? 'active' : ''}" data-fit-quiet>${prefs.quiet ? '🤫 低噪音（宿舍/夜间）' : '低噪音：关'}</button>
           </div>
+          <div class="pref-group">
+            <label class="field-label">你的具体想法 / 目标（随便写）</label>
+            <input class="glass-input" id="fit-note" value="${esc(prefs.note || '')}" placeholder="如：想减肚子、想练出马甲线…" />
+          </div>
         </div>
 
         <div class="detail-section">
@@ -1891,6 +1914,10 @@
           <div class="pill-row">
             ${D.STYLE_OPTIONS.map(s => `<button type="button" class="filter-pill ${wp.style === s.key ? 'active' : ''}" data-wardrobe-style="${s.key}">${s.label}</button>`).join('')}
           </div>
+          <div class="pref-group" style="margin-top:10px;">
+            <label class="field-label">场合 / 其他要求（随便写）</label>
+            <input class="glass-input" id="wardrobe-note" value="${esc(state.wardrobe.prefs.note || '')}" placeholder="如：今天有面试、想显瘦一点…" />
+          </div>
         </div>
         <div class="detail-section">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
@@ -1984,6 +2011,57 @@
       return;
     }
 
+    if (activeModal === 'sports') {
+      state.sports.prefs = state.sports.prefs || { type: '全部', venue: '不限', minutes: 30, feel: 'normal', note: '' };
+      const sp = state.sports.prefs;
+      const rec = D.buildSportRecommendation(sp, state.weather);
+      const sLog = state.sports.logs[today];
+      titleWrap.innerHTML = `${iconChipHtml('sport', '#E0653A')}<div><div style="font-size:16px;font-weight:750;">运动 · 推荐与记录</div><div style="font-size:12px;color:var(--text-secondary);">${esc(rec.pick.name)} · ${rec.pick.min} 分钟</div></div>`;
+      body.innerHTML = `
+        <div class="detail-section">
+          <h4>你的需求（改完下面推荐实时更新）</h4>
+          <div class="pref-group">
+            <label class="field-label">偏好类型</label>
+            <div class="pill-row">${D.SPORT_TYPES.map(t => `<button type="button" class="filter-pill ${sp.type === t.key ? 'active' : ''}" data-sport-type="${t.key}">${t.label}</button>`).join('')}</div>
+          </div>
+          <div class="pref-group">
+            <label class="field-label">场地</label>
+            <div class="pill-row">${D.SPORT_VENUES.map(v => `<button type="button" class="filter-pill ${sp.venue === v.key ? 'active' : ''}" data-sport-venue="${v.key}">${v.label}</button>`).join('')}</div>
+          </div>
+          <div class="pref-group">
+            <label class="field-label">今天身体状态</label>
+            <div class="pill-row">${D.SPORT_FEELS.map(f => `<button type="button" class="filter-pill ${sp.feel === f.key ? 'active' : ''}" data-sport-feel="${f.key}">${f.label}</button>`).join('')}</div>
+          </div>
+          <div class="pref-group">
+            <label class="field-label">可用时长 (分钟)</label>
+            <input class="glass-input" type="number" id="sport-minutes" min="5" max="240" value="${sp.minutes || 30}" />
+          </div>
+          <div class="pref-group">
+            <label class="field-label">你的具体想法 / 目标（随便写，如：想暴汗减肥、想在家轻松动一动）</label>
+            <input class="glass-input" id="sport-note" value="${esc(sp.note || '')}" placeholder="自由输入你的需求…" />
+          </div>
+        </div>
+
+        <div class="detail-section">
+          <h4>推荐：${esc(rec.pick.name)}（约 ${rec.pick.min} 分钟）</h4>
+          <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.7;margin:6px 0 10px;">${rec.reasons.map(r => `<div>· ${esc(r)}</div>`).join('')}</div>
+          <div style="font-size:12px;font-weight:700;color:var(--text-tertiary);margin-bottom:6px;">其他可选</div>
+          <div class="pill-row">${rec.list.slice(1).map(s => `<span class="soft-tag">${esc(s.name)} · ${s.min}分</span>`).join('')}</div>
+        </div>
+
+        <form id="sport-log-form" class="detail-section">
+          <h4>记录今天做的运动</h4>
+          <div class="form-grid">
+            <div><label class="field-label">运动项目</label><input class="glass-input" name="activity" value="${esc(sLog?.activity || '')}" placeholder="如：跑步 5 公里" required /></div>
+            <div><label class="field-label">时长 (分钟)</label><input class="glass-input" type="number" name="minutes" min="1" value="${sLog?.minutes || ''}" placeholder="30" /></div>
+          </div>
+          <input class="glass-input" name="note" value="${esc(sLog?.note || '')}" placeholder="感受备注（可选）" style="margin-top:8px;" />
+          <button type="submit" class="glass-btn accent" style="margin-top:10px;">记录运动</button>
+        </form>
+      `;
+      return;
+    }
+
     if (activeModal === 'entertainment') {
       state.entertainment.prefs = state.entertainment.prefs || { mood: 'relax', minutes: 30 };
       const ep = state.entertainment.prefs;
@@ -2000,6 +2078,10 @@
           <div class="pref-group">
             <label class="field-label">可用时长 (分钟)</label>
             <input class="glass-input" type="number" id="ent-minutes" min="5" max="240" value="${ep.minutes || 30}" />
+          </div>
+          <div class="pref-group">
+            <label class="field-label">具体想做的事（随便写）</label>
+            <input class="glass-input" id="ent-note" value="${esc(ep.note || '')}" placeholder="如：想看电影、想出门走走…" />
           </div>
         </div>
 
@@ -2536,6 +2618,13 @@
         commit(); renderModalContent(); return;
       }
 
+      const sportType = e.target.closest('[data-sport-type]');
+      if (sportType) { state.sports.prefs = state.sports.prefs || {}; state.sports.prefs.type = sportType.dataset.sportType; commit(); renderModalContent(); return; }
+      const sportVenue = e.target.closest('[data-sport-venue]');
+      if (sportVenue) { state.sports.prefs = state.sports.prefs || {}; state.sports.prefs.venue = sportVenue.dataset.sportVenue; commit(); renderModalContent(); return; }
+      const sportFeel = e.target.closest('[data-sport-feel]');
+      if (sportFeel) { state.sports.prefs = state.sports.prefs || {}; state.sports.prefs.feel = sportFeel.dataset.sportFeel; commit(); renderModalContent(); return; }
+
       // 自定义模块打卡与删除
       const togCm = e.target.closest('[data-toggle-custom]');
       if (togCm) {
@@ -2946,6 +3035,18 @@
         return;
       }
 
+      if (form.id === 'sport-log-form') {
+        e.preventDefault();
+        const fd = new FormData(form);
+        state.sports.logs[today] = {
+          activity: String(fd.get('activity')).trim(),
+          minutes: Number(fd.get('minutes') || 0) || null,
+          note: String(fd.get('note') || '').trim(),
+        };
+        commit(); renderModalContent(); toast('已记录今日运动');
+        return;
+      }
+
       if (form.id === 'custom-add-form') {
         e.preventDefault();
         const fd = new FormData(form);
@@ -3017,9 +3118,34 @@
         state.fitness.prefs.level = t.value;
         commit(); renderModalContent(); return;
       }
+      if (t.id === 'fit-note') {
+        state.fitness.prefs = state.fitness.prefs || {};
+        state.fitness.prefs.note = t.value;
+        commit(); renderModalContent(); return;
+      }
+      if (t.id === 'wardrobe-note') {
+        state.wardrobe.prefs = state.wardrobe.prefs || {};
+        state.wardrobe.prefs.note = t.value;
+        commit(); renderModalContent(); return;
+      }
       if (t.id === 'ent-minutes') {
         state.entertainment.prefs = state.entertainment.prefs || {};
         state.entertainment.prefs.minutes = Math.max(5, Math.min(240, Number(t.value) || 30));
+        commit(); renderModalContent(); return;
+      }
+      if (t.id === 'ent-note') {
+        state.entertainment.prefs = state.entertainment.prefs || {};
+        state.entertainment.prefs.note = t.value;
+        commit(); renderModalContent(); return;
+      }
+      if (t.id === 'sport-minutes') {
+        state.sports.prefs = state.sports.prefs || {};
+        state.sports.prefs.minutes = Math.max(5, Math.min(240, Number(t.value) || 30));
+        commit(); renderModalContent(); return;
+      }
+      if (t.id === 'sport-note') {
+        state.sports.prefs = state.sports.prefs || {};
+        state.sports.prefs.note = t.value;
         commit(); renderModalContent(); return;
       }
 
