@@ -3142,20 +3142,668 @@
     };
   }
 
+  /* ==========================================================================
+     场景规划型自定义模块：槽位模板注册表（先补充关键信息 → 生成分栏方案）
+     ========================================================================== */
+  const TRAVEL_DB = [
+    { city: '北京', aliases: ['帝都', '京城'], best: '4~5月、9~10月',
+      attractions: ['故宫：提前预约，午门进神武门出', '天安门广场：看升旗要早起并带证件', '颐和园：昆明湖和长廊，慢逛半天', '八达岭/慕田峪长城：早出发避开人流', '南锣鼓巷/什刹海：胡同夜景与小店'],
+      foods: ['北京烤鸭：卷饼配甜面酱和葱丝', '老北京炸酱面：去本地面馆', '铜锅涮羊肉：清汤配麻酱', '驴打滚/豌豆黄：小吃甜点'],
+      avoid: ['故宫、国博等热门场馆提前网上预约，很多周一闭馆', '景区周边“低价一日游”谨慎选择', '爬长城穿舒适运动鞋'],
+      stay: ['前门/王府井：看升旗、逛故宫方便，地铁便利', '什刹海/南锣鼓巷：胡同氛围，适合慢逛', '国贸/三里屯：商圈热闹，吃喝选择多'],
+      tips: ['地铁覆盖广，手机扫码乘车最方便', '出发前查好各景点开放时间与预约要求', '春秋温差大，带件薄外套'] },
+    { city: '上海', aliases: ['魔都', '申城'], best: '3~5月、9~11月',
+      attractions: ['外滩：万国建筑群，晚上灯光最好看', '豫园/城隍庙：老城厢和江南园林', '迪士尼乐园：适合玩一整天', '武康路/安福路：梧桐树下 Citywalk', '上海博物馆：免费，提前预约'],
+      foods: ['小笼包/生煎：趁热吃，先开窗后喝汤', '本帮红烧肉：浓油赤酱', '葱油拌面：简单但很香', '鲜肉月饼：现烤的最好吃'],
+      avoid: ['外滩/南京路节假日人非常多，错峰去', '景区附近网红店排队久，可找点评高分的老字号', '打车高峰难等，首选地铁'],
+      stay: ['人民广场/南京东路：地铁枢纽，去哪都方便', '外滩/陆家嘴：看夜景，预算稍高', '静安寺/武康路：氛围好，适合 Citywalk'],
+      tips: ['办一张交通卡或手机乘车码', '热门餐厅提前取号', '博物馆多需提前预约'] },
+    { city: '成都', aliases: ['蓉城', '天府'], best: '3~6月、9~11月',
+      attractions: ['大熊猫繁育研究基地：早上去熊猫最活跃', '宽窄巷子：老成都街巷，适合清晨人少时逛', '武侯祠 & 锦里：三国文化与夜景小吃', '太古里 & 春熙路：潮流商圈', '人民公园：喝盖碗茶、体验慢生活'],
+      foods: ['火锅：牛油锅底配香油蒜泥，微辣就够', '串串香：按签计价，冷锅更清爽', '夫妻肺片：红油麻辣', '担担面 & 甜水面：干拌香辣', '冰粉：解辣必备'],
+      avoid: ['景区门口的网红小吃谨慎排队，找居民区老店', '火锅别一次点太多荤菜，先点经典再按需加', '热门时段别硬打车，地铁更方便'],
+      stay: ['春熙路/太古里：地铁便利、吃喝逛集中，首次来首选', '宽窄巷子/人民公园：老城区氛围好', '火车南站/世纪城：去熊猫基地或周边交通方便'],
+      tips: ['熊猫基地建议早上 8 点前到', '热门火锅店提前线上取号', '天气多变随身带伞'] },
+    { city: '杭州', aliases: ['杭城', '临安'], best: '3~5月、9~11月',
+      attractions: ['西湖：断桥、苏堤、白堤，建议骑行或步行', '灵隐寺 & 飞来峰：早去人少', '西溪湿地：坐船看芦苇', '河坊街/南宋御街：老街小吃', '龙井村：茶园和慢生活'],
+      foods: ['西湖醋鱼：口味清淡的人再试', '东坡肉：肥而不腻', '龙井虾仁：清爽鲜嫩', '片儿川：杭州特色面', '葱包桧：街边小吃'],
+      avoid: ['西湖边节假日人挤人，早起或傍晚去', '龙井村买茶先问清价格再买', '景区附近餐厅先看菜单价格'],
+      stay: ['湖滨/断桥：出门就是西湖，逛街方便', '武林广场：地铁枢纽，性价比高', '西溪/龙井：安静环境好，适合度假'],
+      tips: ['环湖骑行或坐游船更轻松', '灵隐寺需另购香花券', '雨天西湖也别有一番味道，带把伞'] },
+    { city: '西安', aliases: ['长安', '古城'], best: '3~5月、9~10月',
+      attractions: ['兵马俑：提前预约，最好跟讲解', '西安城墙：骑行一圈或傍晚走一段', '大雁塔 & 大唐不夜城：夜景热闹', '陕西历史博物馆：提前预约', '回民街：小吃集中，避开高峰'],
+      foods: ['肉夹馍：腊汁肉夹馍最经典', '羊肉泡馍：自己掰馍更入味', 'biangbiang 面：宽面油泼香辣', '凉皮：酸辣爽口', '甑糕：甜糯米小吃'],
+      avoid: ['回民街主街价格偏高，可往小巷子里走', '兵马俑、陕历博务必提前预约', '景区讲解员选官方讲解'],
+      stay: ['钟楼/鼓楼：市中心，去回民街和城墙方便', '大雁塔/曲江：夜景好，酒店选择多', '北客站附近：高铁出行方便'],
+      tips: ['城墙骑行注意防晒补水', '景点之间地铁+打车结合', '气候干燥多喝水'] },
+    { city: '重庆', aliases: ['山城', '雾都'], best: '3~5月、9~11月',
+      attractions: ['洪崖洞：晚上亮灯像童话，外面拍照即可', '解放碑/八一好吃街：市中心和美食', '磁器口古镇：老街小吃', '李子坝轻轨穿楼：打卡拍照', '南山一棵树：看山城夜景'],
+      foods: ['重庆火锅：微辣也很辣，配唯怡豆奶或冰粉', '小面：早餐来一碗', '酸辣粉：红薯粉爽滑', '毛血旺：麻辣过瘾', '烤脑花/烤鱼：夜宵首选'],
+      avoid: ['洪崖洞里面人多电梯难等，从外面看更美', '爬坡上坎多，别穿高跟鞋或硬底鞋', '火锅点微辣先试，别高估吃辣能力'],
+      stay: ['解放碑/洪崖洞：景点集中，步行可达', '观音桥：商圈热闹，性价比高', '南滨路：看江景夜景'],
+      tips: ['导航注意“立体城市”，多留步行时间', '带好消食片和肠胃药', '夜景最佳时间是晚上 7~9 点'] },
+    { city: '广州', aliases: ['羊城', '花城'], best: '10~12月、3~4月',
+      attractions: ['广州塔（小蛮腰）：夜景地标', '沙面岛：欧陆风情街区', '陈家祠：岭南建筑精华', '北京路/上下九：老城商业街', '白云山：登高看城市'],
+      foods: ['早茶：虾饺、烧卖、肠粉、凤爪', '白切鸡：蘸姜葱酱', '煲仔饭：锅巴香脆', '云吞面/牛杂：街头小吃', '双皮奶/糖水：甜品'],
+      avoid: ['早茶热门茶楼周末排队久，早点去', '夏天炎热多雨，带伞和防晒', '景区周边拉客的餐厅谨慎选择'],
+      stay: ['北京路/公园前：地铁方便，老城风情', '珠江新城/广州塔：夜景好、酒店新', '上下九/荔湾：吃早茶逛老街方便'],
+      tips: ['早茶可以安排一整个上午慢慢吃', '地铁扫码出行很方便', '随时带伞防晒防雨'] },
+    { city: '深圳', aliases: ['鹏城'], best: '10~次年4月',
+      attractions: ['深圳湾公园：海边骑行看日落', '世界之窗/欢乐谷：主题乐园', '华侨城创意园：文艺小店', '大梅沙/小梅沙：海滨沙滩', '莲花山公园：俯瞰城市中轴'],
+      foods: ['潮汕牛肉火锅：现切鲜牛肉', '肠粉：早餐来一份', '烧腊双拼：叉烧烧鹅', '椰子鸡：清甜不辣', '糖水：双皮奶、杨枝甘露'],
+      avoid: ['夏季暴晒，中午少安排户外', '海边注意防晒和安全，别去危险礁石', '主题乐园提前网上买票'],
+      stay: ['福田/会展中心：地铁枢纽', '南山/科技园：靠近景点和商圈', '大梅沙附近：海边度假，预算稍高'],
+      tips: ['公园和海边多，带好防晒和驱蚊', '地铁覆盖广，扫码乘车', '周末提前预定热门餐厅'] },
+    { city: '南京', aliases: ['金陵'], best: '3~5月、9~11月',
+      attractions: ['中山陵/明孝陵：钟山风景区，建议半天', '夫子庙/秦淮河：夜景和庙会小吃', '总统府：近代历史建筑', '南京博物院：免费，提前预约', '老门东：老街美食'],
+      foods: ['盐水鸭：咸香鲜嫩', '鸭血粉丝汤：暖胃', '小笼包/汤包：先开窗后喝汤', '牛肉锅贴：外酥里嫩', '梅花糕：甜糯小吃'],
+      avoid: ['中山陵、南博等提前预约', '夫子庙主街餐厅价格偏高，可去老门东', '春秋梧桐絮多，过敏人群带口罩'],
+      stay: ['新街口：市中心地铁枢纽', '夫子庙/老门东：夜景和老街方便', '钟山/苜蓿园：环境好，去中山陵近'],
+      tips: ['钟山景区大，穿舒适鞋子', '景点多需预约', '春天赏樱秋天梧桐，注意天气'] },
+    { city: '苏州', aliases: ['姑苏', '平江'], best: '3~5月、9~11月',
+      attractions: ['拙政园：苏州园林代表，早点去', '平江路/山塘街：水巷古街，晚上灯笼很美', '虎丘：斜塔和剑池', '苏州博物馆：贝聿铭设计，免费但要预约', '同里/周庄古镇：水乡一日游'],
+      foods: ['苏式汤面：焖肉面、蟹粉面', '松鼠桂鱼：酸甜酥脆', '生煎/蟹壳黄：小吃', '苏式糕点：桂花糕、枣泥麻饼', '糖粥：街头甜品'],
+      avoid: ['园林周末人多，早上开门就去', '苏博、拙政园旺季要提前预约', '古街景区周边吃饭先看价'],
+      stay: ['观前街/平江路：老城中心，逛园林方便', '山塘街：夜景好、客栈多', '金鸡湖：商圈现代，酒店新'],
+      tips: ['古镇游提前查好班车/自驾停车', '梅雨季带伞', '园林配讲解更有意思'] },
+    { city: '厦门', aliases: ['鹭岛'], best: '3~5月、10~11月',
+      attractions: ['鼓浪屿：提前订船票，上岛步行', '曾厝垵/环岛路：小吃和海边骑行', '南普陀寺 & 厦门大学：校园与古寺', '沙坡尾：文艺渔港街区', '植物园：雨林和多肉区'],
+      foods: ['沙茶面：闽南特色', '海蛎煎：外酥里嫩', '姜母鸭：香气足', '土笋冻：特色小吃按需尝试', '花生汤：甜汤'],
+      avoid: ['鼓浪屿船票提前在官方渠道订', '海边海鲜先问价、看称重', '台风季关注天气通知'],
+      stay: ['中山路/轮渡：去鼓浪屿和逛街方便', '曾厝垵：靠近海边，民宿多', '湖里/火车站：交通便利性价比高'],
+      tips: ['防晒必备', '环岛路骑行很舒服', '鼓浪屿要留出半天到一天'] },
+    { city: '青岛', aliases: ['岛城'], best: '5~10月',
+      attractions: ['栈桥 & 小鱼山：老城区海景', '八大关：万国建筑与林荫路', '五四广场/奥帆中心：夜景和海风', '崂山：海边山景，适合一日游', '啤酒博物馆：了解青岛啤酒'],
+      foods: ['青岛啤酒配海鲜：去本地人常去的店', '辣炒蛤蜊：下酒菜', '鲅鱼水饺：鲜', '排骨米饭：实在', '海菜凉粉：地方小吃'],
+      avoid: ['海鲜先问价再点，避免“天价海鲜”', '夏天海边人多，防晒防晒', '啤酒节期间住宿提前订'],
+      stay: ['栈桥/中山路：老城区，海边步行可达', '五四广场：商圈现代', '石老人/崂山：海边度假'],
+      tips: ['海风大，带件外套', '地铁+打车出行方便', '夏季是最佳季节但人多'] },
+    { city: '长沙', aliases: ['星城'], best: '3~5月、9~11月',
+      attractions: ['橘子洲：青年毛泽东雕像和江景', '岳麓山 & 湖南大学：爬山逛校园', '太平街：老街小吃', '湖南省博物馆：马王堆汉墓，提前预约', '超级文和友：复古街景打卡'],
+      foods: ['臭豆腐：外焦里嫩', '糖油粑粑：甜糯', '口味虾/小龙虾：宵夜必备', '剁椒鱼头：香辣下饭', '茶颜悦色：本地奶茶'],
+      avoid: ['口味虾等热门店深夜排队久，提前取号', '辣度普遍较高，不嗜辣先点微辣', '景点排队久，尽量工作日去'],
+      stay: ['五一广场：市中心，吃喝玩乐集中', '岳麓山/大学城：氛围年轻', '高铁南站：出行方便'],
+      tips: ['夜生活丰富，注意安全', '多备肠胃药', '博物馆提前预约'] },
+    { city: '武汉', aliases: ['江城'], best: '3~4月、9~11月',
+      attractions: ['黄鹤楼：地标，登楼看长江', '东湖：骑行或坐船', '武汉大学：樱花季需预约', '户部巷/粮道街：小吃街', '江汉路：老建筑步行街'],
+      foods: ['热干面：过早必吃', '三鲜豆皮：早餐', '武昌鱼：清蒸最鲜', '鸭脖：当零食', '面窝/糊汤粉：本地小吃'],
+      avoid: ['樱花季武大需预约且人非常多', '夏天非常闷热，避开正午', '户部巷小吃价格略高，可去粮道街'],
+      stay: ['江汉路/汉口：商圈地铁方便', '武昌/黄鹤楼：景区近', '东湖/光谷：环境好'],
+      tips: ['地铁过江方便', '带防晒和雨伞', '早餐“过早”文化值得体验'] },
+    { city: '三亚', aliases: ['鹿城'], best: '10~次年4月',
+      attractions: ['亚龙湾：沙滩海水最漂亮', '蜈支洲岛：浮潜和水上项目', '天涯海角：经典地标', '南山文化旅游区：海上观音', '第一市场：买海鲜加工'],
+      foods: ['清补凉：椰奶甜品', '海南鸡饭：鸡肉鲜嫩', '海鲜加工：第一市场买了到店里加工', '椰子饭/文昌鸡：本地特色', '抱罗粉/后安粉：早餐'],
+      avoid: ['海鲜加工先问清加工费', '出租车不打表或拉客的不坐，用打车软件', '海边注意防晒和离岸流'],
+      stay: ['亚龙湾：酒店沙滩好，适合度假', '三亚湾：离市区近、性价比高', '大东海：热闹方便'],
+      tips: ['冬季旺季酒店提前订', '防晒霜、太阳镜必不可少', '租车/打车提前确认价格'] },
+    { city: '哈尔滨', aliases: ['冰城'], best: '12~2月（冰雪季）、6~8月避暑',
+      attractions: ['中央大街：欧式建筑和冰棍', '冰雪大世界：冬季必去，穿厚点', '索菲亚教堂：拍照打卡', '松花江：冬天冰上活动', '太阳岛：雪博会'],
+      foods: ['锅包肉：酸甜酥脆', '红肠：本地特产', '马迭尔冰棍：中央大街边走边吃', '铁锅炖：冬天暖身', '杀猪菜：东北味'],
+      avoid: ['冬天零下二三十度，必须穿羽绒服、帽子手套和防滑鞋', '手机在低温下掉电快，带充电宝贴身放', '冰雪季热门门票提前网上买'],
+      stay: ['中央大街附近：步行逛核心景点', '哈西站：高铁方便', '松北：离冰雪大世界近'],
+      tips: ['冬季防冻伤，暖宝宝很有用', '室内外温差大，注意穿脱', '旺季提前订酒店'] },
+    { city: '昆明', aliases: ['春城'], best: '全年皆宜，3~5月看花',
+      attractions: ['滇池 & 海埂大坝：冬天看红嘴鸥', '石林：喀斯特地貌一日游', '云南大学 & 翠湖：校园和公园', '斗南花市：亚洲最大鲜切花市场', '西山龙门：俯瞰滇池'],
+      foods: ['过桥米线：汤鲜', '汽锅鸡：原汁原味', '鲜花饼：伴手礼', '小锅米线：本地早餐', '野生菌火锅（雨季按季选正规店）'],
+      avoid: ['吃野生菌要选正规店、煮熟再吃', '紫外线强，防晒','昼夜温差大带外套'],
+      stay: ['翠湖/南屏街：市中心，逛吃方便', '滇池边：风景好适合度假', '南亚/呈贡：性价比高'],
+      tips: ['石林较远安排一整天', '注意防晒和补水', '鲜花便宜，可去斗南花市'] },
+    { city: '大理', aliases: ['苍山洱海'], best: '3~5月、9~11月',
+      attractions: ['洱海：骑行或包车环湖', '大理古城：人民路和洋人街', '苍山：索道上山看云海', '喜洲古镇：白族建筑和稻田', '双廊：海景小镇'],
+      foods: ['白族三道茶：体验当地茶礼', '酸辣鱼：洱海鱼', '乳扇：烤着吃', '喜洲破酥粑粑：甜咸都好吃', '凉鸡米线'],
+      avoid: ['环洱海租车/电动车要确认车况和电量', '古城酒吧消费先看价', '紫外线强，防晒必备'],
+      stay: ['大理古城：热闹方便', '才村/龙龛码头：看日出方便', '双廊/喜洲：海景民宿'],
+      tips: ['环湖一天别太赶，选几段慢玩', '早晚温差大带外套', '旺季提前订海景房'] },
+    { city: '丽江', aliases: ['古城'], best: '3~5月、9~11月',
+      attractions: ['丽江古城：四方街和大水车', '玉龙雪山：提前订索道票', '束河古镇：比大研安静', '拉市海：骑马划船（选正规商家）', '泸沽湖：需 2 天'],
+      foods: ['腊排骨火锅：本地特色', '纳西烤鱼', '鸡豆凉粉', '纳西粑粑', '云南鲜花饼'],
+      avoid: ['古城内购物先问价、理性消费', '玉龙雪山索道票旺季提前抢，注意高原反应', '拉市海选正规旅行社'],
+      stay: ['大研古城客栈：体验古城氛围', '束河古镇：安静', '古城周边：性价比高'],
+      tips: ['海拔较高避免剧烈运动、多喝水', '早晚温差大', '防晒必备'] },
+    { city: '桂林', aliases: ['山水甲天下'], best: '4~10月',
+      attractions: ['漓江竹筏/游船：山水精华', '象鼻山：桂林城徽', '阳朔西街：夜晚热闹', '遇龙河：竹筏更安静', '龙脊梯田：需单独一天'],
+      foods: ['桂林米粉：早餐卤菜粉', '啤酒鱼：阳朔特色', '田螺酿：地方菜', '荔浦芋头扣肉', '桂花糕'],
+      avoid: ['竹筏/游船选正规码头售票处', '石林景区外拉客的谨慎', '雨季水位变化提前确认是否开放'],
+      stay: ['桂林市区两江四湖附近：逛市区方便', '阳朔西街：夜生活丰富', '遇龙河/十里画廊：田园民宿'],
+      tips: ['桂林—阳朔可坐动车或大巴', '带防晒和驱蚊', '龙脊梯田看日出需住一晚'] },
+  ];
+
+  function findTravelCity(input) {
+    const t = String(input || '').trim().toLowerCase();
+    if (!t) return null;
+    for (const c of TRAVEL_DB) {
+      const keys = [c.city, ...(c.aliases || [])].map(k => k.toLowerCase());
+      if (keys.some(k => t.includes(k) || (t.length >= 2 && k.includes(t)))) return c;
+    }
+    return null;
+  }
+
+  const SCENE_PLAN_REGISTRY = [
+    { key: '旅游出行', label: '旅游', icon: 'sun', color: '#5C93B8',
+      keys: ['旅游', '旅行', '出游', '自由行', '跟团游', '周边游', '度假', '自驾游', '攻略', '玩几天'],
+      slots: [
+        { key: 'destination', label: '目的地（必填）', placeholder: '如：成都、北京、杭州、三亚…', required: true },
+        { key: 'days', label: '天数', type: 'number', default: '3', placeholder: '默认 3 天' },
+        { key: 'budget', label: '预算档位', type: 'select', options: ['经济', '舒适', '品质'], default: '舒适' },
+        { key: 'style', label: '同行 / 偏好（可选）', placeholder: '如：情侣·美食 / 亲子·自然 / 独自·人文' },
+      ] },
+    { key: '出差', label: '出差', icon: 'note', color: '#60798C',
+      keys: ['出差', '商务出行', '差旅', '公出'],
+      slots: [
+        { key: 'destination', label: '出差城市（必填）', placeholder: '如：上海、深圳、北京…', required: true },
+        { key: 'days', label: '天数', type: 'number', default: '2', placeholder: '默认 2 天' },
+        { key: 'budget', label: '预算档位', type: 'select', options: ['经济', '舒适', '品质'], default: '舒适' },
+        { key: 'purpose', label: '目的（可选）', placeholder: '如：客户拜访 / 开会 / 培训' },
+      ] },
+    { key: '装修', label: '装修', icon: 'star', color: '#C08A52',
+      keys: ['装修', '家装', '软装', '翻新', '装修房子', '改造房间'],
+      slots: [
+        { key: 'room', label: '空间（必填）', type: 'select', options: ['全屋', '客厅', '卧室', '厨房', '卫生间', '阳台'], default: '客厅', required: true },
+        { key: 'budget', label: '预算档位', type: 'select', options: ['经济（3~5万）', '舒适（6~10万）', '品质（12万+）'], default: '舒适（6~10万）' },
+        { key: 'style', label: '风格', type: 'select', options: ['简约', '北欧', '奶油风', '原木', '新中式', '工业风'], default: '简约' },
+        { key: 'note', label: '补充说明（可选）', placeholder: '如：老房翻新 / 带娃 / 预算 5 万' },
+      ] },
+    { key: '求职面试', label: '求职 / 面试', icon: 'note', color: '#4C8C7A',
+      keys: ['求职', '面试', '找工作', '简历', '校招', '社招', '跳槽', '秋招', '春招'],
+      slots: [
+        { key: 'position', label: '目标岗位（必填）', placeholder: '如：前端开发 / 产品经理 / 教师…', required: true },
+        { key: 'industry', label: '行业 / 公司类型（可选）', placeholder: '如：互联网 / 国企 / 外企' },
+        { key: 'stage', label: '目前阶段', type: 'select', options: ['投简历', '笔试', '面试准备', 'HR面 / 谈薪'], default: '面试准备' },
+      ] },
+    { key: '备考计划', label: '备考', icon: 'school', color: '#60798C',
+      keys: ['备考', '考研', '考公', '四六级', '教资', '雅思', '托福', '期末复习', '冲刺计划', '考试计划'],
+      slots: [
+        { key: 'subject', label: '科目 / 考试（必填）', placeholder: '如：考研英语 / 四级 / 教资 / 高数…', required: true },
+        { key: 'examTime', label: '考试时间 / 剩余天数', placeholder: '如：30天 / 2027-01-10', default: '30天' },
+        { key: 'dailyMinutes', label: '每天可用时长（分钟）', type: 'number', default: '60', placeholder: '默认 60' },
+      ] },
+    { key: '聚会', label: '聚会', icon: 'game', color: '#8A6BA8',
+      keys: ['聚会', '聚餐', '派对', '团建', '生日会', '轰趴', '请客'],
+      slots: [
+        { key: 'people', label: '人数', type: 'number', default: '6', placeholder: '默认 6 人' },
+        { key: 'budget', label: '人均预算', type: 'select', options: ['经济（100 元内）', '舒适（100~200 元）', '品质（200 元+）'], default: '舒适（100~200 元）' },
+        { key: 'occasion', label: '场合', type: 'select', options: ['朋友聚餐', '生日派对', '家庭聚会', '同事团建'], default: '朋友聚餐' },
+        { key: 'note', label: '补充偏好（可选）', placeholder: '如：不吃辣 / 有老人小孩 / 想在家里办' },
+      ] },
+    { key: '搬家', label: '搬家', icon: 'check', color: '#60798C',
+      keys: ['搬家', '乔迁', '搬宿舍'],
+      slots: [
+        { key: 'when', label: '搬家时间', placeholder: '如：本周六 / 月底', default: '本周' },
+        { key: 'home', label: '新房情况', type: 'select', options: ['合租单间', '一居室', '两居室', '三居室及以上'], default: '一居室' },
+        { key: 'budget', label: '预算', type: 'select', options: ['经济（自己搬）', '舒适（货拉拉/搬家师傅）', '品质（全程打包服务）'], default: '舒适（货拉拉/搬家师傅）' },
+      ] },
+    { key: '理财', label: '理财', icon: 'check', color: '#4C8C7A',
+      keys: ['理财', '投资', '存钱计划', '攒钱', '基金定投'],
+      slots: [
+        { key: 'goal', label: '目标', type: 'select', options: ['攒应急金', '还清债务', '开始投资', '攒一笔大额'], default: '攒应急金' },
+        { key: 'monthly', label: '每月可存（元）', type: 'number', default: '1000', placeholder: '如：1000' },
+        { key: 'risk', label: '风险偏好', type: 'select', options: ['保守', '稳健', '进取'], default: '稳健' },
+      ] },
+    { key: '通用规划', label: '通用规划', icon: 'star', color: '#0E7490', keys: [], generic: true,
+      slots: [
+        { key: 'goal', label: '你想让这个模块帮你解决什么？（必填）', placeholder: '如：学会剪辑 / 提高效率 / 规划一次活动…', required: true },
+        { key: 'info', label: '需要哪些关键信息 / 限制（可选）', placeholder: '如：每天30分钟 / 预算500元 / 零基础' },
+        { key: 'time', label: '期望时间 / 周期（可选）', placeholder: '如：2周内 / 本周' },
+      ] },
+  ];
+
+  function detectSceneTemplate(text) {
+    const t = String(text || '').toLowerCase();
+    const all = [];
+    SCENE_PLAN_REGISTRY.forEach(def => (def.keys || []).forEach(k => all.push({ k: k.toLowerCase(), def })));
+    all.sort((a, b) => b.k.length - a.k.length);
+    for (const item of all) if (t.includes(item.k)) return item.def;
+    return null;
+  }
+
+  function buildSceneTravel(values, ctx) {
+    const destRaw = String(values.destination || '').trim();
+    const days = Math.max(1, Math.min(30, parseInt(values.days, 10) || 3));
+    const budget = ['经济', '舒适', '品质'].includes(values.budget) ? values.budget : '舒适';
+    const pref = String(values.style || '').trim();
+    const info = findTravelCity(destRaw);
+    const city = info ? info.city : destRaw;
+    const pl = [];
+    if (/美食/.test(pref)) pl.push('美食');
+    if (/自然|户外|风景/.test(pref)) pl.push('自然');
+    if (/人文|历史|文化|博物馆/.test(pref)) pl.push('人文');
+    if (/亲子|孩子|小孩|带娃/.test(pref)) pl.push('亲子');
+    if (/情侣|恋人|对象/.test(pref)) pl.push('情侣');
+    if (/独自|一个人|solo/i.test(pref)) pl.push('独自');
+    const prefLabel = pl.length ? '·' + pl.join('·') : '';
+    const title = `${city}${days}天${budget}${prefLabel}游`;
+    const budgetPerDay = budget === '经济' ? '300~500 元/天' : budget === '品质' ? '1500 元+/天' : '600~1000 元/天';
+    const stayTier = budget === '经济' ? '青旅或快捷连锁，优先地铁口' : budget === '品质' ? '精品酒店或高端连锁，重位置和服务' : '中档连锁或高评分民宿';
+    const prefSafety = [];
+    if (pl.includes('亲子')) prefSafety.push('带娃出行：注意看管孩子、避免人多走散，备好零食和常用药');
+    if (pl.includes('独自')) prefSafety.push('独自出行：把行程告诉家人朋友，夜间走大路，住宿选正规平台');
+    if (pl.includes('情侣')) prefSafety.push('两人出行：人多的地方看好随身物品');
+    if (!info) {
+      const gen = [
+        `第 1 天｜上午 老城区/地标景点 → 下午 博物馆或公园 → 晚上 美食街或夜市（交通：地铁+步行）`,
+        `第 2 天｜上午 人气最高的景点 → 下午 当地特色街区 → 晚上 找本地人常去的老店吃特色菜`,
+        `第 3 天｜上午 自由活动/买伴手礼 → 下午 预留返程时间`,
+        '备选：天气不好就把户外景点换成博物馆/商场/书店；每天只定 1 个主目标，别排太满',
+      ];
+      return {
+        cardConclusion: title + '（通用攻略框架）',
+        cardReason: `本地数据库暂未收录「${destRaw}」的详细数据，先给你通用攻略框架；出发前可再核对最新信息或用小智 AI 增强`,
+        dailyTips: [
+          { title: '出发前先查 3 件事', durationOrAmount: '10 分钟', keyPoint: `搜索「${city}必去景点」「${city}必吃美食」「${city}住哪方便」，收藏前 3 个` },
+          { title: '行程别排太满', durationOrAmount: `每天 1 个主景点 + 1 个备选`, keyPoint: '留出午休和通勤时间，玩得更轻松' },
+          { title: '住宿选交通方便处', durationOrAmount: stayTier, keyPoint: '优先地铁沿线或市中心，减少换乘' },
+          { title: '预算参考', durationOrAmount: `约 ${budgetPerDay}`, keyPoint: '提前订票订房通常更便宜' },
+        ],
+        safetyTips: ['出发前在官方渠道确认景点开放、预约和天气情况', '注意保管证件与财物，夜间走大路，选择正规餐厅和住宿', ...prefSafety],
+        details: [
+          { heading: '🍜 美食怎么找', items: ['打开本地生活 App 看「本地人推荐」和高分老店', '避开景区门口拉客的店，巷子里的老店更地道', '每到一个地方先问当地人招牌菜'] },
+          { heading: '🏨 住宿建议', items: ['优先选市中心或地铁沿线', stayTier, '看近期真实评价和交通距离'] },
+          { heading: '🗺 行程建议', items: gen },
+          { heading: '🎒 行前清单', items: ['证件：身份证、优惠证件（如有）', '查天气带伞和合适外套', '提前预约热门景点，下载地图/乘车码', '备好充电宝和常用药'] },
+        ],
+        alternatives: [
+          { title: '慢节奏版', desc: '每天只安排 1 个主景点 + 1 条美食街，多留休息时间。', tips: [{ title: '慢游', durationOrAmount: '每天 1 个主景点', keyPoint: '少走多看，体验更好' }] },
+          { title: '雨天 / 室内备选', desc: '把户外换成博物馆、美术馆、书店或商场。', tips: [{ title: '室内备选', durationOrAmount: '半天', keyPoint: '按行程临时替换' }] },
+        ],
+        recordFields: { placeholder: `如：${city}${days}天，打卡了___、吃了___，花费 xxx 元` },
+      };
+    }
+    const A = info.attractions, F = info.foods;
+    const nm = (s) => String(s).split('：')[0];
+    const itin = [];
+    itin.push(`第 1 天｜上午 ${nm(A[0])} → 下午 ${nm(A[1])} → 晚上 逛美食街吃${nm(F[0])}（交通：地铁/打车到景区，步行游览）`);
+    if (days >= 2) itin.push(`第 2 天｜上午 ${nm(A[2])} → 下午 ${nm(A[3] || A[0])} → 晚上 看夜景或散步，晚餐试${nm(F[1] || F[0])}`);
+    if (days >= 3) itin.push(`第 3 天｜上午 ${nm(A[4] || A[2])} → 下午 自由活动/买伴手礼 → 晚上 吃顿${nm(F[2] || F[0])}收尾`);
+    if (days > 3) itin.push(`第 4 天起：可安排周边一日游或把喜欢的景点二刷；第 ${days} 天预留 2 小时到车站/机场`);
+    if (pl.includes('美食')) itin.push('偏好美食：每天留一顿给本地人常去的老店或夜市，避开景区门口拉客店');
+    if (pl.includes('自然')) itin.push('偏好自然：公园/山水类景点放上午，人少光线好');
+    if (pl.includes('人文')) itin.push('偏好人文：博物馆/古迹提前查开放时间和预约要求');
+    if (pl.includes('亲子')) itin.push('亲子出行：每天安排午休，备好零食和水，行程别太赶');
+    if (pl.includes('情侣')) itin.push('情侣出行：晚上安排一段夜景散步或咖啡馆');
+    itin.push('备选：遇到下雨或体力不支，把户外景点换成博物馆/商场/书店，喝杯下午茶休息');
+
+    const checklist = [
+      '证件：身份证（必带）、学生证/优惠证件（如有）',
+      `天气：最佳季节 ${info.best}；出发前查当地天气，带伞和外套`,
+      '预约：热门景点/博物馆提前 1~3 天在官方渠道预约，注意闭馆日',
+      '交通：手机装好地图和乘车码，以地铁+步行为主，打车避开高峰',
+      '安全：随身财物看好，夜间走大路，选正规餐厅和住宿',
+      ...info.tips,
+    ];
+    const foodsSection = [...F, ...info.avoid.map(a => '避坑：' + a)];
+    const staySection = [...info.stay, `按「${budget}」档：${stayTier}`];
+    return {
+      cardConclusion: title,
+      cardReason: `${city}的${days}天${budget}行程：必去景点、必吃美食、住宿区域和行程安排都整理好了`,
+      dailyTips: [
+        { title: '必去景点', durationOrAmount: A.slice(0, 3).map(nm).join(' · '), keyPoint: A.slice(0, 3).join('；') },
+        { title: '必吃美食', durationOrAmount: F.slice(0, 3).map(nm).join(' · '), keyPoint: F.slice(0, 3).join('；') },
+        { title: '住宿区域', durationOrAmount: nm(info.stay[0]), keyPoint: info.stay.slice(0, 2).join('；') + '。' + stayTier },
+        { title: '预算参考', durationOrAmount: `${days} 天约 ${budgetPerDay}`, keyPoint: '含住宿餐饮门票，提前订票订房更省' },
+      ],
+      safetyTips: [
+        '重要证件和手机分开放，注意防偷防骗；夜间走大路，选正规餐厅和住宿',
+        '户外/山区/海边注意天气与安全提示，不冒险走野路、不擅自下水',
+        '行程别排太满，留出休息和弹性时间；身体不适及时就医',
+        ...prefSafety,
+      ],
+      details: [
+        { heading: '🍜 特色美食（必吃 + 避坑）', items: foodsSection },
+        { heading: '🏨 周边住宿（区域 + 为什么住这）', items: staySection },
+        { heading: '🗺 行程建议（按天/时段，含交通与备选）', items: itin },
+        { heading: '🎒 行前清单 / 注意事项', items: checklist },
+      ],
+      alternatives: [
+        { title: '慢节奏版', desc: '每天只安排 1 个主景点 + 1 条美食街，午休更充足。', tips: [{ title: '慢游行程', durationOrAmount: '每天 1 主景点', keyPoint: '少走多看，体验更好' }] },
+        { title: '雨天 / 室内备选', desc: '把户外景点换成博物馆、美术馆、书店或商场。', tips: [{ title: '室内备选', durationOrAmount: '半天', keyPoint: '按行程临时替换' }] },
+      ],
+      recordFields: { placeholder: `如：${city}${days}天，打卡${nm(A[0])}、吃${nm(F[0])}，花费 xxx 元` },
+    };
+  }
+
+  function buildSceneBusinessTrip(values, ctx) {
+    const city = String(values.destination || '').trim();
+    const days = Math.max(1, Math.min(30, parseInt(values.days, 10) || 2));
+    const purpose = String(values.purpose || '').trim();
+    const budget = values.budget || '舒适';
+    const info = findTravelCity(city);
+    const stayTier = budget === '经济' ? '快捷连锁/地铁口' : budget === '品质' ? '商务型高端酒店' : '交通便利的中档商务酒店';
+    return {
+      cardConclusion: `${city}出差 ${days} 天：住交通方便处，把正事排在精力最好的时段`,
+      cardReason: `围绕${purpose ? '「' + purpose + '」' : '公务'}安排行程，住宿靠近办事地点或交通枢纽`,
+      dailyTips: [
+        { title: '住宿位置', durationOrAmount: stayTier, keyPoint: '优先离办事地点或地铁近，减少通勤' },
+        { title: '行程节奏', durationOrAmount: `${days} 天`, keyPoint: '到达日少排事，返程日预留 2 小时到车站/机场' },
+        { title: '必备物品', durationOrAmount: '出发前一晚', keyPoint: '证件、电脑/充电器、名片资料、正装' },
+        { title: '报销留痕', durationOrAmount: '每次消费后', keyPoint: '保留发票和行程单，方便报销' },
+      ],
+      safetyTips: ['提前购票并确认行程；证件、电脑等贵重物品随身携带', '只乘坐正规出租车/网约车，发票留好', '注意饮食卫生和作息，别连轴转到透支'],
+      details: [
+        { heading: '🗓 行程建议', items: [`第 1 天：出发→入住→熟悉周边环境`, `第 2 天起：${purpose || '公务安排'}，早晚留出通勤和休息时间`, `第 ${days} 天：提前退房、预留 2 小时到车站/机场`] },
+        { heading: '🏨 住宿建议', items: [`选在办事地点或地铁沿线，${stayTier}`, '看近期评价中的隔音和交通', '优先可延迟退房/含早餐的酒店'] },
+        { heading: '🎒 行前清单', items: ['身份证、车票/机票、酒店订单', '电脑、充电器、充电宝、转换头', '正装/换洗衣物、常用药'] },
+        ...(info ? [{ heading: '🍜 顺路美食', items: info.foods.slice(0, 3) }] : []),
+      ],
+      alternatives: [{ title: '高效一天往返', desc: '时间紧可当天往返或只住一晚。', tips: [{ title: '当天往返', durationOrAmount: '1 天', keyPoint: '提前订好往返票，轻装出行' }] }],
+      recordFields: { placeholder: '如：拜访客户，交通+餐饮花费 xxx 元' },
+    };
+  }
+
+  function buildSceneRenovation(values, ctx) {
+    const room = values.room || '客厅';
+    const budgetOpt = values.budget || '舒适（6~10万）';
+    const style = values.style || '简约';
+    const note = String(values.note || '').trim();
+    const isEco = /经济/.test(budgetOpt), isPremium = /品质/.test(budgetOpt);
+    const totalRange = isEco ? '3~5 万' : isPremium ? '12 万以上' : '6~10 万';
+    return {
+      cardConclusion: `${room}${style}风装修：先定预算和硬装，再选主材软装`,
+      cardReason: `按「${budgetOpt}」档规划，先保隐蔽工程和环保，再考虑颜值`,
+      dailyTips: [
+        { title: '预算拆分', durationOrAmount: totalRange, keyPoint: '硬装/主材约 45%，家具家电 30%，软装 10%，留 15% 备用金' },
+        { title: '先定平面方案', durationOrAmount: '1~2 周', keyPoint: '测量尺寸、确定插座和开关位置、收纳需求' },
+        { title: '主材按顺序定', durationOrAmount: '开工前', keyPoint: '瓷砖、地板、橱柜、卫浴、门窗提前选，避免拖工期' },
+        { title: '盯住隐蔽工程', durationOrAmount: '水电验收时', keyPoint: '拍照留档、打压测试、防水闭水试验 24 小时' },
+      ],
+      safetyTips: [
+        '找正规公司/施工队，签详细合同写明材料品牌型号、增项规则和工期违约',
+        '水电、燃气改造必须由持证人员施工；材料选环保等级达标的产品',
+        '付款分期走，不要一次付清；保留 5%~10% 尾款验收后付',
+        '装修后充分通风再入住，有老人小孩孕妇更要注意甲醛'
+      ],
+      details: [
+        { heading: '💰 预算拆分', items: [`${room}（${style}风）总预算参考 ${totalRange}`, '硬装（拆改/水电/瓦工/木工/油漆）：约 45%', '主材（瓷砖/地板/门/橱柜/卫浴/灯具）：含在硬装主材约 30%~45%', '家具家电：约 30%，软装 10%', '备用金：15%，应对增项和超支'] },
+        { heading: '📋 材料清单（按空间）', items: room === '厨房' ? ['橱柜（提前定水电点位）、台面', '瓷砖、防滑地砖、美缝', '油烟机、灶具、水槽、热水器', '吊顶/铝扣板、照明、插座防水盒'] : room === '卫生间' ? ['防水涂料、地漏、花洒、马桶', '墙地砖（防滑）、浴室柜', '浴霸/暖风机、镜柜、五金挂件', '排气扇、等电位检查'] : room === '卧室' ? ['地板/木纹砖、踢脚线', '衣柜（定制或成品）、床、床垫', '窗帘、灯具、插座点位'] : ['墙漆/乳胶漆或墙布、石膏线', '地板或瓷砖、踢脚线', '开关插座、灯具、窗帘', '沙发/收纳柜等家具', '软装：地毯、挂画、绿植'] },
+        { heading: '🔨 工期参考', items: ['设计+测量：1~2 周', '拆改：2~3 天', '水电改造+验收：3~5 天', '防水+贴砖：7~10 天（厨房卫生间）', '木工/油漆/安装：10~15 天', '通风散味：至少 1~2 个月再入住'] },
+        { heading: '⚠️ 避坑清单', items: ['报价单看清是否漏项、材料写清品牌型号', '增项要书面确认后再做', '水电验收拍照留底，插座宁多勿少', '别盲目跟网红效果，以实用和收纳为先', ...(note ? ['你的补充：' + note] : [])] },
+      ],
+      alternatives: [
+        { title: '轻改造（不拆墙）', desc: '预算有限时只换软装、灯具、窗帘、收纳和墙漆。', tips: [{ title: '软装升级', durationOrAmount: '3~5 天', keyPoint: '换灯/窗帘/地毯/收纳，花费小见效快' }] },
+        { title: '分阶段装修', desc: '先做硬装和必要家电，软装家具入住后慢慢添。', tips: [{ title: '先住后添', durationOrAmount: '分 2 期', keyPoint: '先把预算花在隐蔽工程和使用频率高的地方' }] },
+      ],
+      recordFields: { placeholder: `如：${room}定了瓷砖/确认水电点位，花费 xxx 元` },
+    };
+  }
+
+  function buildSceneJob(values, ctx) {
+    const position = String(values.position || '').trim();
+    const industry = String(values.industry || '').trim();
+    const stage = values.stage || '面试准备';
+    return {
+      cardConclusion: `${position}${industry ? '（' + industry + '）' : ''}求职：按「${stage}」阶段推进，今天先改简历/准备 3 个高频问题`,
+      cardReason: '简历对标岗位 + 高频题提前练，是拿到 offer 最直接的两步',
+      dailyTips: [
+        { title: '简历重点', durationOrAmount: '每天 20 分钟打磨', keyPoint: `对照${position}岗位 JD，把经历改写成「做了什么+用了什么方法+结果数字」` },
+        { title: '高频面试题', durationOrAmount: '准备 5~8 题', keyPoint: '自我介绍、最有挑战的项目、为什么选择我们、你的缺点' },
+        { title: '公司调研', durationOrAmount: '30 分钟', keyPoint: '了解公司业务、近期新闻和岗位要求，面试时能说出细节' },
+        { title: '阶段行动', durationOrAmount: stage, keyPoint: stage === '投简历' ? '每天定量投递，记录投递进度' : stage === '笔试' ? '刷近两年真题，限时训练' : stage.includes('谈薪') ? '了解市场薪资，想好底线和期望值' : '找朋友模拟面试，录音复盘' },
+      ],
+      safetyTips: ['面试不交任何押金/培训费，警惕“高薪兼职”“内推收费”骗局', '核实公司资质和岗位真实性，重要信息以官方渠道为准', '签合同前看清薪资结构、试用期和社保条款'],
+      details: [
+        { heading: '📄 简历重点', items: [`每段经历用「动作 + 方法 + 量化结果」描述`, `把与${position}最匹配的项目/技能放最前面`, '一页纸为主，格式统一、无错别字', '针对不同岗位微调关键词'] },
+        { heading: '🎤 面试题准备', items: ['自我介绍（1~2 分钟，突出匹配点）', '讲一个最有成就感的项目（背景-任务-行动-结果）', '遇到的最大困难及解决方式', '为什么选择这个岗位/公司', '反问环节：团队分工、成长路径、下一步安排'] },
+        ...(stage.includes('谈薪') ? [{ heading: '💬 谈薪要点', items: ['提前了解同城同岗位薪资区间', '给出期望范围而不是死数字', '问清薪资结构、年终奖、五险一金和调薪周期'] }] : []),
+        { heading: '✅ 准备清单', items: ['打印简历 2~3 份、笔和本子', '线上面试：提前测设备、网络、环境光线', '提前 15~30 分钟到，着装符合行业习惯', '准备 2~3 个反问问题'] },
+      ],
+      alternatives: [
+        { title: '群面 / 压力面准备', desc: '提前了解无领导小组讨论和压力问题，保持冷静表达。', tips: [{ title: '群面练习', durationOrAmount: '30 分钟', keyPoint: '练习在 1 分钟内清晰表达观点' }] },
+        { title: '先投递练手', desc: '把不太心仪的公司当练手，积累面试节奏。', tips: [{ title: '梯度投递', durationOrAmount: '每天 3~5 家', keyPoint: '先练手公司，再投目标公司' }] },
+      ],
+      recordFields: { placeholder: `如：投递 5 家${position}岗位 / 完成模拟面试，记录 xxx` },
+    };
+  }
+
+  function buildSceneExam(values, ctx) {
+    const subject = String(values.subject || '').trim();
+    const timeRaw = String(values.examTime || '').trim();
+    const daily = Math.max(15, Math.min(600, parseInt(values.dailyMinutes, 10) || 60));
+    let daysLeft = parseInt(timeRaw, 10);
+    const dateMatch = timeRaw.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (dateMatch) {
+      const target = new Date(Number(dateMatch[1]), Number(dateMatch[2]) - 1, Number(dateMatch[3]));
+      daysLeft = Math.ceil((target - new Date()) / 86400000);
+    }
+    if (!daysLeft || Number.isNaN(daysLeft) || daysLeft < 1) daysLeft = 30;
+    const phase1 = Math.max(1, Math.round(daysLeft * 0.4));
+    const phase2 = Math.max(1, Math.round(daysLeft * 0.35));
+    const phase3 = Math.max(1, daysLeft - phase1 - phase2);
+    const review = Math.max(10, Math.round(daily * 0.3));
+    const learn = Math.max(10, Math.round(daily * 0.4));
+    const practice = Math.max(10, daily - review - learn);
+    return {
+      cardConclusion: `${subject}备考还剩约 ${daysLeft} 天：按「基础→强化→冲刺」分阶段，今天先做 ${daily} 分钟`,
+      cardReason: '阶段目标清晰 + 每天固定时长 + 错题复盘，比临时抱佛脚稳得多',
+      dailyTips: [
+        { title: '今日任务拆分', durationOrAmount: `共 ${daily} 分钟`, keyPoint: `复习旧内容 ${review} 分钟 → 学新内容 ${learn} 分钟 → 做题/错题 ${practice} 分钟` },
+        { title: '错题复习', durationOrAmount: '每天 10 分钟', keyPoint: '当天记错题，隔天和周末各重做一次，只记思路和易错点' },
+        { title: '阶段安排', durationOrAmount: `${daysLeft} 天`, keyPoint: `基础 ${phase1} 天打牢知识点 → 强化 ${phase2} 天专项刷题 → 冲刺 ${phase3} 天真题模拟` },
+        { title: '作息与状态', durationOrAmount: '每天', keyPoint: '固定时间学习，保证睡眠，每 45 分钟起身活动' },
+      ],
+      safetyTips: ['别熬夜硬撑，保证睡眠和饮食，身体不适先休息', '以官方考试大纲和报名信息为准，注意报名/缴费截止时间', '压力大时适当运动或倾诉，不必和别人比进度'],
+      details: [
+        { heading: '🗓 阶段计划', items: [`基础阶段（前 ${phase1} 天）：过一遍大纲和教材，建立知识框架`, `强化阶段（${phase2} 天）：按章节专项刷题，整理错题本`, `冲刺阶段（${phase3} 天）：整套真题限时模拟，查漏补缺`, '最后 3 天：回归错题和高频考点，不做新难题'] },
+        { heading: '📌 每日任务模板', items: [`复习旧内容 ${review} 分钟（看昨天错题/笔记）`, `新学内容 ${learn} 分钟（一次一个知识点）`, `做题与订正 ${practice} 分钟`, '睡前 3 分钟回顾今天学了什么'] },
+        { heading: '📒 错题复习方法', items: ['错题只抄题干关键信息和错因', '标注「概念不清/粗心/不会」三类', '隔 1 天、3 天、7 天重做一次', '周末只看错题本'] },
+      ],
+      alternatives: [
+        { title: '时间不够的急救版', desc: '只剩少量时间就只抓高频考点 + 真题。', tips: [{ title: '真题优先', durationOrAmount: '每天 1 套', keyPoint: '只做高频题型和错题回顾' }] },
+        { title: '碎片时间版', desc: '通勤/排队时用手机背知识点或听音频。', tips: [{ title: '碎片复习', durationOrAmount: '每次 5~10 分钟', keyPoint: '只复习错题和公式' }] },
+      ],
+      recordFields: { placeholder: `如：${subject}学习 ${daily} 分钟，完成___，错题___道` },
+    };
+  }
+
+  function buildSceneParty(values, ctx) {
+    const people = Math.max(2, Math.min(100, parseInt(values.people, 10) || 6));
+    const budget = values.budget || '舒适（100~200 元）';
+    const occasion = values.occasion || '朋友聚餐';
+    const note = String(values.note || '').trim();
+    const per = /经济/.test(budget) ? 80 : /品质/.test(budget) ? 250 : 150;
+    const total = people * per;
+    return {
+      cardConclusion: `${occasion}（${people} 人）：先定场地和菜单，提前 1 天确认人数`,
+      cardReason: `人均约 ${per} 元、总预算约 ${total} 元，按「场地→菜单→流程→备用」来准备最省心`,
+      dailyTips: [
+        { title: '提前订场地', durationOrAmount: '提前 2~3 天', keyPoint: note.includes('家里') ? '在家办：提前打扫、准备桌椅和垃圾桶' : '餐厅要包间/大桌提前订，确认最低消费和取消规则' },
+        { title: '菜单与忌口', durationOrAmount: `${people} 人`, keyPoint: '确认有没有人不吃辣、忌海鲜或过敏，按人数点菜（人均 1~1.5 道菜）' },
+        { title: '流程安排', durationOrAmount: '2~3 小时', keyPoint: '人到齐先上凉菜，中间安排一个互动/游戏/蛋糕环节' },
+        { title: '提前确认', durationOrAmount: '活动前一天', keyPoint: '在群里再确认人数、时间和地点，发好定位' },
+      ],
+      safetyTips: ['如饮酒请适量，安排不喝酒的人送喝酒的人回家，切勿酒驾', '注意食物过敏与卫生，剩菜及时冷藏；在家用火用电注意安全', ...(note ? ['你的补充：' + note] : [])],
+      details: [
+        { heading: '📍 场地推荐', items: note.includes('家里') ? ['客厅腾出活动区，准备零食饮料和垃圾袋', '可安排桌游/投屏电影/自制饮品'] : ['火锅/烤肉：气氛热闹，适合朋友聚餐', '家常菜馆包间：安静方便聊天', '轰趴馆/KTV：适合生日或团建', '公园露营野餐：天气好时性价比高'] },
+        { heading: '🍽 菜单 / 食物方案', items: [`人数 ${people} 人，建议菜品数：凉菜 2~3 道 + 热菜 ${Math.max(4, Math.round(people * 0.8))} 道 + 主食 + 饮品 + 甜点`, '至少有 1~2 道不辣的菜和 1 道素菜', '饮料：按 1 人 2 杯准备，备些白水', '预算约 ' + total + ' 元（人均 ' + per + ' 元）'] },
+        { heading: '🕒 活动流程', items: ['开始前 30 分钟到场布置', '第 0~30 分钟：迎客、上饮品和凉菜', '第 30~90 分钟：正餐 + 聊天', '第 90 分钟：蛋糕/游戏/合照', '结束：打包剩菜、AA 收账'] },
+        { heading: '🔁 备用方案', items: ['有人临时不能来：提前调整人数和菜量', '下雨/场地出问题：改室内或改期', '有人忌口/过敏：单独点清淡菜'] },
+      ],
+      alternatives: [
+        { title: '省钱居家版', desc: '在家里点外卖/自己做火锅，人均能省一半。', tips: [{ title: '居家聚会', durationOrAmount: '人均 50~80 元', keyPoint: '提前备好垃圾袋和一次性餐具' }] },
+        { title: '户外野餐版', desc: '天气好时去公园野餐，轻松又出片。', tips: [{ title: '野餐', durationOrAmount: '半天', keyPoint: '带野餐垫、垃圾袋、防晒和驱蚊' }] },
+      ],
+      recordFields: { placeholder: `如：${occasion} ${people} 人，总花费 xxx 元，大家都玩得很开心` },
+    };
+  }
+
+  function buildSceneMove(values, ctx) {
+    const when = String(values.when || '').trim() || '本周';
+    const home = values.home || '一居室';
+    const budget = values.budget || '舒适（货拉拉/搬家师傅）';
+    return {
+      cardConclusion: `${when}搬家：提前 3 天打包，当天按「大件→箱子→零碎」装车`,
+      cardReason: '提前断舍离和标号打包，搬家当天能省一半时间',
+      dailyTips: [
+        { title: '提前打包', durationOrAmount: '搬家前 3 天', keyPoint: '按房间/类别装箱，箱外写好物品和「易碎」' },
+        { title: '断舍离', durationOrAmount: '每天 30 分钟', keyPoint: '不用的衣服/闲置挂二手或送人，少搬一半' },
+        { title: '预约搬家车', durationOrAmount: '提前 2~3 天', keyPoint: budget.includes('经济') ? '找朋友帮忙+租小推车' : budget.includes('品质') ? '选带打包服务的搬家公司' : '预约货拉拉/搬家师傅，确认楼层和是否有电梯' },
+        { title: '当天清单', durationOrAmount: '搬家日', keyPoint: '证件、钥匙、充电器、洗漱用品单独装一个「随身包」' },
+      ],
+      safetyTips: ['搬重物屈膝用腿发力，别直接弯腰伤腰；最好两人配合', '搬家公司先确认报价、楼层/电梯费和有无额外收费', '新居先检查水电燃气、门窗和网络，再搬入大件'],
+      details: [
+        { heading: '📦 打包清单', items: [`${home}：按「卧室/厨房/卫生间/杂物」分类装箱`, '每箱贴标签：物品+目标房间', '易碎品用气泡膜/旧衣物包裹', '随身包：证件、钥匙、手机、充电器、常用药、洗漱用品'] },
+        { heading: '🗓 搬家前中后', items: ['前 3 天：断舍离 + 打包 + 预约搬家公司', '前一天：整理冰箱清空、确认水电燃气户号', '当天：先搬大件→箱子→零碎，最后检查一遍', '搬完：核对物品、整理新家、换锁/改密码（必要时）'] },
+        { heading: '🏠 新居入住检查', items: ['检查电表水表燃气表读数拍照', '测试所有插座、水龙头、下水道、门锁', '确认 Wi-Fi 宽带是否能装', '和房东确认墙面/家具原有状况，必要时拍照留底'] },
+      ],
+      alternatives: [
+        { title: '极简轻装版', desc: '只带必需品和重要物品，其余到新家再买。', tips: [{ title: '只带 essentials', durationOrAmount: '1 天', keyPoint: '证件、衣物、电脑和必需家具' }] },
+        { title: '朋友帮忙版', desc: '找 2~3 个朋友帮忙 + 租车，成本更低。', tips: [{ title: '请朋友帮忙', durationOrAmount: '半天', keyPoint: '提前说好分工，请顿饭表示感谢' }] },
+      ],
+      recordFields: { placeholder: '如：搬家公司 + 打包材料花费 xxx 元，搬家完成' },
+    };
+  }
+
+  function buildSceneFinance(values, ctx) {
+    const goal = values.goal || '攒应急金';
+    const monthly = Math.max(0, Number(values.monthly) || 1000);
+    const risk = values.risk || '稳健';
+    const saveRatio = risk === '进取' ? '60% 结余' : risk === '保守' ? '40% 结余' : '50% 结余';
+    return {
+      cardConclusion: `${goal}：每月先存 ${monthly} 元，再按「50/30/20」分配支出`,
+      cardReason: '先储蓄后消费 + 留足应急金，是理财最稳的第一步',
+      dailyTips: [
+        { title: '先存后花', durationOrAmount: `每月 ${monthly} 元`, keyPoint: '发薪日当天先转到单独的储蓄账户' },
+        { title: '记账分类', durationOrAmount: '每天 1 分钟', keyPoint: '50% 必要开支 / 30% 想要 / 20% 储蓄投资' },
+        { title: '应急金', durationOrAmount: '3~6 个月生活费', keyPoint: '放在随取随用的货币基金/活期，别拿去投资' },
+        { title: '风险等级', durationOrAmount: risk, keyPoint: risk === '保守' ? '以存款/货基/债券为主，不碰高风险' : risk === '进取' ? '可配置部分指数基金，但坚持定投不追涨杀跌' : '以稳健理财为主，少量指数基金定投' },
+      ],
+      safetyTips: [
+        '投资有风险，不借钱投资、不碰“高收益保本”和陌生推荐',
+        '先留应急金和必要保险保障，再考虑投资',
+        '不参与刷单返利、虚拟货币等高风险项目；涉及大额决策请咨询正规持牌机构'
+      ],
+      details: [
+        { heading: '💰 资金分配参考', items: [`每月可存 ${monthly} 元`, `储蓄投资比例：${saveRatio}`, '50% 必要开支（房租房贷、吃饭、交通）', '30% 想要（娱乐、购物、聚餐）', '20% 储蓄投资（先应急金后投资）'] },
+        { heading: '📈 按目标的行动', items: goal === '还清债务' ? ['列清债务清单和利率，优先还高利率的（雪球法/雪崩法）', '停止新增分期和高息借贷', '每月固定还款额并记录进度'] : goal === '开始投资' ? ['先备足 3~6 个月应急金', '用闲钱定投指数基金，分散风险', '每季度复盘一次，不频繁操作'] : goal === '攒一笔大额' ? ['设定目标金额和日期，反推每月要存多少', '自动转账到专门子账户', '减少非必要开支，记账复盘'] : ['先算每月必要开支×（3~6）得到应急金目标', '单独账户存放，随取随用', '达成后再考虑长期投资'] },
+        { heading: '🛡 避坑提醒', items: ['别碰高息借贷和“内部消息”', '不懂的产品不买', '记账 1 个月后再定预算'] },
+      ],
+      alternatives: [
+        { title: '52 周存钱法', desc: '每周比上周多存一点，一年也能攒下一笔钱。', tips: [{ title: '每周递增存款', durationOrAmount: '从小到大', keyPoint: '先存 10 元每周递增，容易坚持' }] },
+        { title: '信封预算法', desc: '把每月预算按类别分开放，花完即止。', tips: [{ title: '分账户/信封', durationOrAmount: '每月初分配', keyPoint: '餐饮、娱乐、交通各自限额' }] },
+      ],
+      recordFields: { placeholder: '如：今天记账，存入 xxx 元，支出 xxx 元' },
+    };
+  }
+
+  function buildSceneGeneric(values, ctx) {
+    const name = ctx.name || '这个模块';
+    const goal = String(values.goal || '').trim();
+    const info = String(values.info || '').trim();
+    const time = String(values.time || '').trim();
+    const min = parseCustomParams(goal + ' ' + info).minutes || 15;
+    return {
+      cardConclusion: `关于「${goal}」：先拆成 3 步，今天完成第一步 ${min} 分钟`,
+      cardReason: '把目标说清楚再拆小步骤，比想很多更有用',
+      dailyTips: [
+        { title: '明确要达成的结果', durationOrAmount: '5 分钟', keyPoint: `用一句话写下「${goal}」成功的样子` },
+        { title: '第一步：最小行动', durationOrAmount: `${min} 分钟`, keyPoint: `只做最容易开始的一小步${info ? '（已考虑限制：' + info + '）' : ''}` },
+        { title: '安排时间', durationOrAmount: time || '本周内', keyPoint: '固定在每天同一时段，到点就开始' },
+        { title: '复盘调整', durationOrAmount: '每 2~3 天', keyPoint: '记录进展和卡点，调整下一步' },
+      ],
+      safetyTips: ['涉及健康、法律、财务等重大决定时，请咨询专业人员', '量力而行，别一次投入太多时间或金钱', '计划要留出缓冲，偶尔没做到也别放弃'],
+      details: [
+        { heading: '🎯 目标拆解', items: [`目标：${goal}`, info ? `限制/信息：${info}` : '限制：暂无补充', time ? `时间：${time}` : '时间：按自己的节奏推进', '把目标拆成 3~5 个可验证的小步骤'] },
+        { heading: '🧭 下一步行动', items: [`今天先做：1️⃣ 写下具体目标与完成标准`, `明天：2️⃣ 完成第一个最小的实际动作（${min} 分钟）`, `之后：3️⃣ 每 2~3 天检查进度，调整计划`] },
+        { heading: '🔁 如果卡住了', items: ['把任务再缩小一半', '换个时间段或找个同伴一起', '写下卡在哪里，先解决最小障碍'] },
+      ],
+      alternatives: [
+        { title: '更简单的起点', desc: '把第一步缩短到 5 分钟，先建立惯性。', tips: [{ title: '5 分钟起步', durationOrAmount: '5 分钟', keyPoint: '只做最简单的那一步' }] },
+        { title: '找人一起', desc: '找朋友/同事监督或一起做，更容易坚持。', tips: [{ title: '结伴行动', durationOrAmount: '每周 1 次', keyPoint: '互相打卡，分享进度' }] },
+      ],
+      recordFields: { placeholder: `如：为「${goal}」完成了第一步…` },
+    };
+  }
+
+  const SCENE_BUILDERS = {
+    '旅游出行': buildSceneTravel,
+    '出差': buildSceneBusinessTrip,
+    '装修': buildSceneRenovation,
+    '求职面试': buildSceneJob,
+    '备考计划': buildSceneExam,
+    '聚会': buildSceneParty,
+    '搬家': buildSceneMove,
+    '理财': buildSceneFinance,
+    '通用规划': buildSceneGeneric,
+  };
+
+  function buildScenePlan(def, values, ctx) {
+    const cleanValues = {};
+    (def.slots || []).forEach(s => {
+      let v = values[s.key];
+      if (v === undefined || v === null || v === '') v = s.default !== undefined ? s.default : '';
+      cleanValues[s.key] = String(v);
+    });
+    const missing = (def.slots || []).filter(s => s.required && !String(values[s.key] || '').trim());
+    if (!ctx.submitted || missing.length) {
+      const needLabels = (missing.length ? missing : (def.slots || [])).map(s => s.label.replace(/（.*?）/g, '').replace(/（/g, '').replace(/[？?！!。]+$/g, ''));
+      const needText = needLabels.slice(0, 4).join('、');
+      return Object.assign({
+        type: 'scene', sceneKey: def.key, sceneLabel: def.label, generated: false,
+        slots: def.slots, sceneValues: cleanValues,
+        cardConclusion: ctx.submitted ? `请先填写：${needText}` : `先确认${needText}，马上生成「${ctx.name}」专属方案`,
+        cardReason: '填写关键信息后，这里会变成完整的分栏方案（清单 / 步骤 / 预算 / 注意事项）',
+        dailyTips: [
+          { title: '第 1 步：填关键信息', durationOrAmount: '1 分钟', keyPoint: '在弹窗顶部补充信息里填好，点「生成方案」' },
+          { title: '第 2 步：查看完整方案', durationOrAmount: '按需调整', keyPoint: '生成后可改条件重新生成，也可换一套备选' },
+          { title: '第 3 步：记录执行', durationOrAmount: '完成后 1 分钟', keyPoint: '在底部记录打卡、备注和花费' },
+        ],
+        safetyTips: ['涉及出行、装修、消费等重要决定，请以官方最新信息和正规渠道为准'],
+        details: [{ heading: '说明', items: ['填写顶部关键信息并点击「生成方案」后，这里会替换为专属分栏方案。'] }],
+        alternatives: [],
+        recordFields: { placeholder: '完成相关事项后在这里记一笔…' },
+      }, { icon: def.icon, color: def.color });
+    }
+    const builder = SCENE_BUILDERS[def.key] || buildSceneGeneric;
+    const body = builder(cleanValues, ctx);
+    return Object.assign({
+      type: 'scene', sceneKey: def.key, sceneLabel: def.label, generated: true,
+      slots: def.slots, sceneValues: cleanValues,
+      icon: def.icon, color: def.color,
+    }, body);
+  }
+
   function buildCustomModulePlan(input) {
     let name = '', category = 'auto', extra = '';
+    const inputObj = (input && typeof input === 'object') ? input : {};
     if (typeof input === 'string') name = input.trim();
-    else if (input && typeof input === 'object') {
-      name = String(input.name || '').trim();
-      category = String(input.category || 'auto').trim();
-      extra = String(input.extra || '').trim();
+    else if (inputObj) {
+      name = String(inputObj.name || '').trim();
+      category = String(inputObj.category || 'auto').trim();
+      extra = String(inputObj.extra || '').trim();
     }
     if (!name) name = '我的习惯';
+    const submitted = !!(inputObj.prompts && typeof inputObj.prompts === 'object');
+    const promptValues = submitted ? inputObj.prompts : {};
     const text = (name + ' ' + extra).trim();
     const params = parseCustomParams(text);
+
+    // ① 先做类型分流：场景规划型（旅游/装修/求职/备考/聚会/出差/搬家/理财/未识别新词）
+    const habitExplicit = CUSTOM_PLAN_CATEGORIES.some(c => c.key === category);
+    let sceneDef = null;
+    sceneDef = SCENE_PLAN_REGISTRY.find(d => d.key === category) || null;
+    if (!sceneDef && !habitExplicit) {
+      if (category === '其他') sceneDef = SCENE_PLAN_REGISTRY.find(d => d.generic) || null;
+      else if (category === 'auto' || !category) sceneDef = detectSceneTemplate(text);
+    }
+    const finishScene = (def) => {
+      const plan = buildScenePlan(def, promptValues, { name, extra, submitted });
+      const now = new Date().toISOString();
+      const base = {
+        name, category: def.key, icon: def.icon || 'star', color: def.color || '#0E7490',
+        keywords: (def.keys || []).filter(k => text.includes(k)).slice(0, 6),
+        extra,
+        createdAt: now, updatedAt: now,
+      };
+      return Object.assign({}, plan, base, { name, category: def.key, icon: def.icon || plan.icon || 'star', color: def.color || plan.color || '#0E7490', createdAt: now, updatedAt: now });
+    };
+    if (sceneDef) return finishScene(sceneDef);
+
+    // ② 日常习惯型：沿用原有“关键词→固定今日建议”
     let cat = CUSTOM_PLAN_CATEGORIES.find(c => c.key === category);
-    if (!cat) cat = detectCustomCategory(text);
-    if (!cat) cat = { key: '其他', icon: 'star', color: '#0E7490' };
+    if (!cat && (category === 'auto' || !category)) cat = detectCustomCategory(text);
+    if (!cat) {
+      // 未识别的新词 → 通用规划场景（先轻量补充：想让这个模块帮你解决什么）
+      const genDef = SCENE_PLAN_REGISTRY.find(d => d.generic);
+      return finishScene(genDef);
+    }
 
     let body;
     switch (cat.key) {
@@ -3196,6 +3844,7 @@
     }
     const now = new Date().toISOString();
     return Object.assign({
+      type: 'habit',
       name,
       category: cat.key,
       icon: cat.icon || 'star',

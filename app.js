@@ -1150,8 +1150,11 @@
     toast('正在请小智增强方案…');
     try {
       const endpoint = String(cfg.baseUrl || 'https://api.deepseek.com/v1').replace(/\/+$/, '') + '/chat/completions';
-      const prompt = `请根据下面这个个人打卡模块，输出一个 JSON 方案（只返回 JSON 本体，不要其他文字）。
-模块名称：${cm.name}；类别：${plan.category}；本地已有方案：${JSON.stringify({ cardConclusion: plan.cardConclusion, dailyTips: plan.dailyTips, safetyTips: plan.safetyTips })}
+      const sceneInfo = plan.type === 'scene'
+        ? `\n场景类型：${plan.sceneLabel || plan.category}；用户填写的关键信息：${JSON.stringify(plan.sceneValues || {})}\n请生成更具体、贴合该目的地/条件的内容，details 按场景分栏（例如旅游：特色美食、周边住宿、行程建议、行前清单）。`
+        : '';
+      const prompt = `请根据下面这个个人自定义模块，输出一个 JSON 方案（只返回 JSON 本体，不要其他文字）。
+模块名称：${cm.name}；类别：${plan.category}；本地已有方案：${JSON.stringify({ cardConclusion: plan.cardConclusion, dailyTips: plan.dailyTips, safetyTips: plan.safetyTips })}${sceneInfo}
 JSON 格式：
 {"cardConclusion":"一句话今日结论","cardReason":"一句话原因","dailyTips":[{"title":"","durationOrAmount":"","keyPoint":""}],"safetyTips":["..."],"details":[{"heading":"","items":[""]}],"alternatives":[{"title":"","desc":""}]}
 要求：dailyTips 3~4 条、safetyTips 至少 1 条、内容具体可执行、有安全边界。`;
@@ -2711,7 +2714,105 @@ JSON 格式：
       const safety = (Array.isArray(plan.safetyTips) && plan.safetyTips.length) ? plan.safetyTips : ['量力而行，身体不适时请先暂停'];
       const details = Array.isArray(plan.details) ? plan.details : [];
       const aiReady = state.aiConfig && state.aiConfig.mode === 'cloud' && state.aiConfig.apiKey;
+      const isScene = plan.type === 'scene' && Array.isArray(plan.slots) && plan.slots.length > 0;
+      const sceneGenerated = isScene && plan.generated;
       titleWrap.innerHTML = `${iconChipHtml(cm.icon || plan.icon || 'star', cm.color || plan.color || '#0E7490')}<div><div style="font-size:16px;font-weight:750;">${esc(cm.name)}</div><div style="font-size:12px;color:var(--text-secondary);">${esc(plan.cardConclusion || plan.category || '')}</div></div>`;
+
+      // 场景规划型：顶部补充信息表单（2~4 个关键槽位）
+      let slotFormHtml = '';
+      if (isScene) {
+        const vals = plan.sceneValues || {};
+        const fields = plan.slots.map(s => {
+          const v = (vals[s.key] !== undefined && vals[s.key] !== '') ? vals[s.key] : (s.default !== undefined ? s.default : '');
+          if (s.type === 'select') {
+            return `<div><label class="field-label">${esc(s.label)}</label><select class="glass-input" id="custom-slot-${s.key}" data-slot-key="${s.key}">${(s.options || []).map(o => `<option value="${esc(o)}" ${String(v) === String(o) ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></div>`;
+          }
+          return `<div><label class="field-label">${esc(s.label)}</label><input class="glass-input" id="custom-slot-${s.key}" data-slot-key="${s.key}" ${s.type === 'number' ? 'type="number" min="1"' : ''} value="${esc(v)}" placeholder="${esc(s.placeholder || '')}" /></div>`;
+        }).join('');
+        slotFormHtml = `
+          <div class="detail-section">
+            <h4>补充信息（填好后生成专属方案）</h4>
+            <div class="form-grid">${fields}</div>
+            <button type="button" class="glass-btn accent apply-btn" data-action="custom-plan-generate" data-cmid="${cm.id}">${sceneGenerated ? '🔄 重新生成方案' : '✨ 生成方案'}</button>
+          </div>
+        `;
+      }
+      const recordSectionHtml = `
+        <div class="detail-section">
+          <h4>${isScene ? '打卡记录' : '今日记录'} ${todayRec ? '<span class="soft-tag" style="margin-left:6px;">今日已记录</span>' : ''}</h4>
+          <input class="glass-input" id="custom-record-text" value="${esc(todayRec?.text || '')}" placeholder="${esc((plan.recordFields && plan.recordFields.placeholder) || '记录今天完成了什么…')}" />
+          ${isScene ? `<input class="glass-input" id="custom-record-cost" type="number" min="0" value="${esc(todayRec?.cost || '')}" placeholder="花费（元，可选）" style="margin-top:8px;" />` : ''}
+          <input class="glass-input" id="custom-record-note" value="${esc(todayRec?.note || '')}" placeholder="备注（可选）" style="margin-top:8px;" />
+          <div style="display:flex;gap:10px;margin-top:10px;flex-wrap:wrap;align-items:center;">
+            <button type="button" class="glass-btn accent" data-save-custom-record="${cm.id}">${todayRec ? '更新今日记录' : (isScene ? '打卡记录' : '记录今天')}</button>
+            ${todayRec ? `<span style="font-size:12px;color:var(--text-secondary);">已记录：${esc(todayRec.text)}${todayRec.cost ? ' · 花费 ' + esc(todayRec.cost) + ' 元' : ''}${todayRec.note ? '（' + esc(todayRec.note) + '）' : ''}</span>` : ''}
+          </div>
+        </div>
+        <div class="detail-section">
+          <h4>最近 30 天记录（已打卡 ${count30} 天）</h4>
+          <div class="heatmap-row">
+            ${last30.map(dk => `<span class="heat-cell ${(cm.checkIns && cm.checkIns[dk]) || (cm.records && cm.records[dk]) ? 'on' : ''}" title="${dk}"></span>`).join('')}
+          </div>
+        </div>
+      `;
+      const sceneDetailBlocks = details.map(sec => `
+        <div class="detail-section">
+          <h4>${esc(sec.heading || '')}</h4>
+          <ul style="margin:0 0 0 18px;padding:0;font-size:12.5px;color:var(--text-secondary);line-height:1.75;">
+            ${(sec.items || []).map(it => `<li>${esc(it)}</li>`).join('')}
+          </ul>
+        </div>
+      `).join('');
+
+      if (isScene) {
+        if (!sceneGenerated) {
+          body.innerHTML = `
+            ${slotFormHtml}
+            <div class="detail-section">
+              <div style="font-size:14px;font-weight:750;margin-bottom:6px;">${esc(plan.cardConclusion || '先补充关键信息，马上生成专属方案')}</div>
+              <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.65;">${esc(plan.cardReason || '')}</div>
+              <div class="custom-tip-list" style="margin-top:10px;">
+                ${tips.map(t => `<div class="custom-tip-item" style="cursor:default;"><div class="custom-tip-top"><span>${esc(t.title || '')}</span><span class="soft-tag">${esc(t.durationOrAmount || '')}</span></div><div class="custom-tip-key">${esc(t.keyPoint || '')}</div></div>`).join('')}
+              </div>
+            </div>
+            <div class="detail-section"><div class="custom-safety">⚠️ 注意事项：${safety.map(s => esc(s)).join('；')}</div></div>
+            <div class="detail-section" style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="mini-chip-btn" data-delete-custom="${cm.id}" style="color:var(--danger);">删除此模块</button>
+            </div>
+          `;
+          return;
+        }
+        body.innerHTML = `
+          ${slotFormHtml}
+          <div class="detail-section">
+            <span class="soft-tag" style="display:inline-block;margin-bottom:6px;">${esc(plan.sceneLabel || '方案')} · 总览</span>
+            <div style="font-size:17px;font-weight:800;line-height:1.45;">${esc(plan.cardConclusion)}</div>
+            <div style="font-size:12.5px;color:var(--text-secondary);margin-top:6px;line-height:1.6;">${esc(plan.cardReason)}</div>
+          </div>
+          <div class="detail-section">
+            <h4>今日重点${activeAlt ? '（换一套：' + esc(activeAlt.title) + '）' : ''}</h4>
+            ${activeAlt && activeAlt.desc ? `<div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:6px;">${esc(activeAlt.desc)}</div>` : ''}
+            <div class="custom-tip-list">
+              ${tips.map(t => `
+                <button type="button" class="custom-tip-item" data-fill-record="${esc((t.title || '') + (t.keyPoint ? '：' + t.keyPoint : ''))}">
+                  <div class="custom-tip-top"><span>${esc(t.title || '')}</span><span class="soft-tag">${esc(t.durationOrAmount || '')}</span></div>
+                  <div class="custom-tip-key">${esc(t.keyPoint || '')}</div>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+          ${sceneDetailBlocks}
+          <div class="detail-section"><div class="custom-safety">⚠️ 安全与注意事项：${safety.map(s => esc(s)).join('；')}</div></div>
+          <div class="detail-section" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            ${alts.length ? `<button type="button" class="mini-chip-btn primary" data-action="custom-alt" data-cmid="${cm.id}">🔁 换一套</button>` : ''}
+            ${aiReady ? `<button type="button" class="mini-chip-btn" data-action="custom-ai" data-cmid="${cm.id}">✨ 小智 AI 增强</button>` : ''}
+            <button type="button" class="mini-chip-btn" data-delete-custom="${cm.id}" style="color:var(--danger);">删除此模块</button>
+          </div>
+          ${recordSectionHtml}
+        `;
+        return;
+      }
+
       body.innerHTML = `
         <div class="detail-section">
           <h4>今天怎么做${activeAlt ? '（换一个：' + esc(activeAlt.title) + '）' : ''}</h4>
@@ -2753,21 +2854,7 @@ JSON 格式：
           ${aiReady ? `<button type="button" class="mini-chip-btn" data-action="custom-ai" data-cmid="${cm.id}">✨ 小智 AI 增强</button>` : ''}
           <button type="button" class="mini-chip-btn" data-delete-custom="${cm.id}" style="color:var(--danger);">删除此模块</button>
         </div>
-        <div class="detail-section">
-          <h4>今日记录 ${todayRec ? '<span class="soft-tag" style="margin-left:6px;">今日已记录</span>' : ''}</h4>
-          <input class="glass-input" id="custom-record-text" value="${esc(todayRec?.text || '')}" placeholder="${esc((plan.recordFields && plan.recordFields.placeholder) || '记录今天完成了什么…')}" />
-          <input class="glass-input" id="custom-record-note" value="${esc(todayRec?.note || '')}" placeholder="备注（可选）" style="margin-top:8px;" />
-          <div style="display:flex;gap:10px;margin-top:10px;flex-wrap:wrap;align-items:center;">
-            <button type="button" class="glass-btn accent" data-save-custom-record="${cm.id}">${todayRec ? '更新今日记录' : '记录今天'}</button>
-            ${todayRec ? `<span style="font-size:12px;color:var(--text-secondary);">已记录：${esc(todayRec.text)}${todayRec.note ? '（' + esc(todayRec.note) + '）' : ''}</span>` : ''}
-          </div>
-        </div>
-        <div class="detail-section">
-          <h4>最近 30 天记录（已打卡 ${count30} 天）</h4>
-          <div class="heatmap-row">
-            ${last30.map(dk => `<span class="heat-cell ${(cm.checkIns && cm.checkIns[dk]) || (cm.records && cm.records[dk]) ? 'on' : ''}" title="${dk}"></span>`).join('')}
-          </div>
-        </div>
+        ${recordSectionHtml}
       `;
       return;
     }
@@ -2781,15 +2868,27 @@ JSON 格式：
             <div><label class="field-label">类别（可选 · 不选自动识别）</label>
               <select class="glass-input" name="category">
                 <option value="auto">自动识别</option>
-                <option value="宠物">宠物</option>
-                <option value="健康用药">健康用药</option>
-                <option value="学习">学习</option>
-                <option value="运动">运动</option>
-                <option value="植物">植物</option>
-                <option value="饮食饮水">饮食饮水</option>
-                <option value="家务事务">家务事务</option>
-                <option value="睡眠放松">睡眠放松</option>
-                <option value="其他">其他</option>
+                <optgroup label="日常习惯型（直接出今日建议）">
+                  <option value="宠物">宠物</option>
+                  <option value="健康用药">健康用药</option>
+                  <option value="学习">学习</option>
+                  <option value="运动">运动</option>
+                  <option value="植物">植物</option>
+                  <option value="饮食饮水">饮食饮水</option>
+                  <option value="家务事务">家务事务</option>
+                  <option value="睡眠放松">睡眠放松</option>
+                </optgroup>
+                <optgroup label="场景规划型（先填关键信息再生成方案）">
+                  <option value="旅游出行">旅游</option>
+                  <option value="出差">出差</option>
+                  <option value="装修">装修</option>
+                  <option value="求职面试">求职 / 面试</option>
+                  <option value="备考计划">备考</option>
+                  <option value="聚会">聚会</option>
+                  <option value="搬家">搬家</option>
+                  <option value="理财">理财</option>
+                  <option value="通用规划">通用规划（其他）</option>
+                </optgroup>
               </select>
             </div>
             <div><label class="field-label">补充限制（可选）</label><input class="glass-input" name="extra" placeholder="如：15分钟 / 晚上 / 无器械 / 乳糖不耐 / 不吃糖" /></div>
@@ -3315,9 +3414,11 @@ JSON 格式：
         if (!cm) return;
         const text = ($('#custom-record-text') && $('#custom-record-text').value || '').trim();
         const note = ($('#custom-record-note') && $('#custom-record-note').value || '').trim();
+        const costEl = $('#custom-record-cost');
+        const cost = costEl && costEl.value !== '' ? Number(costEl.value) : null;
         if (!text) { toast('先写一句今天做了什么吧（也可以点上方任意一条建议）'); return; }
         cm.records = cm.records || {};
-        cm.records[today] = { text, note, at: new Date().toISOString() };
+        cm.records[today] = { text, note, cost, at: new Date().toISOString() };
         cm.checkIns = cm.checkIns || {};
         cm.checkIns[today] = true;
         commit();
@@ -3443,6 +3544,40 @@ JSON 格式：
             D.saveState(state);
             renderModalContent();
             toast(plan.altIndex === 0 ? '已切回主方案' : '已换成备选方案「' + (plan.alternatives[plan.altIndex - 1].title || '') + '」');
+          }
+        }
+        if (act === 'custom-plan-generate') {
+          const cm = state.customModules.find(c => c.id === (e.target.closest('[data-cmid]') || {}).dataset?.cmid);
+          if (cm) {
+            const plan0 = ensureCustomPlan(cm);
+            const values = {};
+            (plan0.slots || []).forEach(s => {
+              const el = document.getElementById('custom-slot-' + s.key);
+              if (el) values[s.key] = String(el.value || '').trim();
+            });
+            const missing = (plan0.slots || []).filter(s => s.required && !values[s.key]);
+            if (missing.length) {
+              toast('请先填写：' + missing.map(s => s.label.replace(/（.*?）/g, '')).join('、'));
+              return;
+            }
+            const newPlan = D.buildCustomModulePlan({
+              name: cm.name,
+              category: plan0.sceneKey || cm.category || 'auto',
+              extra: plan0.extra || '',
+              prompts: values,
+            });
+            newPlan.icon = plan0.icon || newPlan.icon;
+            newPlan.color = plan0.color || newPlan.color;
+            cm.plan = newPlan;
+            cm.category = newPlan.category;
+            D.saveState(state);
+            renderModalContent();
+            renderAll();
+            toast(`已生成「${newPlan.cardConclusion || newPlan.sceneLabel + '方案'}」✅`);
+            // 已配置 DeepSeek 时可选增强：本地方案先生效，AI 成功才替换，失败保留本地
+            if (state.aiConfig && state.aiConfig.mode === 'cloud' && state.aiConfig.apiKey) {
+              enhanceCustomPlanWithAI(cm);
+            }
           }
         }
         if (act === 'custom-ai') {
