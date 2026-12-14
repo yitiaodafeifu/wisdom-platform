@@ -246,6 +246,7 @@
 
     return {
       userName: '小黄同学',
+      gender: 'female', // female | male —— 影响健身/运动的推荐侧重
       theme: 'light', // auto | light | dark
       soundEnabled: true,
       ambientNoise: false,
@@ -660,8 +661,16 @@
     box_squat: 'chair', bench_dip: 'chair',
   };
 
-  function buildFitnessRecommendation(prefs) {
+  const GENDER_OPTIONS = [
+    { key: 'female', label: '女' },
+    { key: 'male', label: '男' },
+  ];
+  const GROUP_ORDER_FEMALE = ['臀', '腿', '核心', '背', '肩', '胸', '臂', '心肺', '恢复'];
+  const GROUP_ORDER_MALE = ['胸', '背', '核心', '腿', '肩', '臂', '臀', '心肺', '恢复'];
+
+  function buildFitnessRecommendation(prefs, gender) {
     const p = prefs || {};
+    const g = gender === 'male' ? 'male' : 'female';
     const reasons = [];
     let goal = p.goal || 'shape';
     const level = p.level || 'beginner';
@@ -716,10 +725,11 @@
     }
 
     const count = Math.max(3, Math.min(8, Math.round(minutes / 3)));
-    // 按肌群轮转挑选，避免连续全是同一个部位（比如连着好几个腿/土豆式的扎堆）
+    // 按肌群轮转挑选，避免连续全是同一个部位；肌群顺序按性别侧重排列
     const buckets = {};
     pool.forEach(ex => { (buckets[ex.group] = buckets[ex.group] || []).push(ex); });
-    const groupNames = Object.keys(buckets);
+    const preferredOrder = g === 'male' ? GROUP_ORDER_MALE : GROUP_ORDER_FEMALE;
+    const groupNames = preferredOrder.filter(n => buckets[n]).concat(Object.keys(buckets).filter(n => !preferredOrder.includes(n)));
     const exercises = [];
     for (let round = 0; exercises.length < count && round < 10; round++) {
       let progressed = false;
@@ -742,6 +752,8 @@
     else reasons.push('有' + (FITNESS_EQUIPMENTS.find(e => e.key === equipment) || {}).label + ' → 含器械动作');
     if (quiet) reasons.push('低噪音模式 → 已避开跳跃类动作');
     if (level === 'beginner') reasons.push('新手友好 → 优先低门槛动作');
+    if (g === 'male') reasons.push('按男性特点：优先胸背与核心力量，兼顾腿肩');
+    else reasons.push('按女性特点：优先臀腿与核心，兼顾体态与力量');
 
     let plan = FITNESS_VARIANTS[variant % FITNESS_VARIANTS.length];
     if (focus !== 'full' && focus !== 'recovery') {
@@ -826,9 +838,10 @@
     { key: 'sore', label: '酸痛' },
   ];
 
-  function buildSportRecommendation(prefs, weather) {
+  function buildSportRecommendation(prefs, weather, gender) {
     const p = prefs || {};
     const w = weather || {};
+    const g = gender === 'male' ? 'male' : 'female';
     const rainy = (w.condition || '').includes('雨') || (w.precip || 0) >= 40;
     let type = p.type || '全部';
     let venue = p.venue || '不限';
@@ -870,6 +883,15 @@
       else if (feel === 'normal' && s.kcal >= 8) score += 1;
       if (boostHigh) score += s.kcal;        // 想暴汗/减肥 → 按消耗强度排序
       if (boostGentle) score += (12 - s.kcal); // 想轻松 → 按低强度排序
+      // 性别差异：女性偏向有氧+柔韧/体态，男性偏向中高强度有氧与球类
+      if (g === 'female') {
+        if (s.type === '柔韧') score += 3;
+        else if (['walk', 'swim', 'jump_rope', 'badminton'].includes(s.id)) score += 1;
+        else if (s.id === 'taichi' || s.id === 'yoga') score += 1;
+      } else {
+        if (s.type === '球类') score += 2;
+        else if (['run', 'cycle', 'hiking', 'swim', 'jump_rope'].includes(s.id)) score += 2;
+      }
       return { ...s, score };
     });
     scored.sort((a, b) => b.score - a.score);
@@ -880,7 +902,10 @@
     if (venue !== '不限') reasons.push('场地偏好：' + venue);
     if (feel === 'tired') reasons.push('今天有点疲惫 → 选温和一点的');
     else if (feel === 'sore') reasons.push('身体有酸痛 → 以放松为主');
-    const estKcal = Math.round(pick.kcal * Math.max(1, minutes / pick.min));
+    if (g === 'male') reasons.push('按男性特点：多安排中高强度有氧与球类，提升心肺和力量');
+    else reasons.push('按女性特点：兼顾有氧、柔韧与体态，强度更友好');
+    const kcalFactor = g === 'male' ? 1 : 0.9; // 女性单位时间热量消耗估算略低
+    const estKcal = Math.round(pick.kcal * Math.max(1, minutes / pick.min) * kcalFactor);
     reasons.push('推荐「' + pick.name + '」约 ' + pick.min + ' 分钟 · 约 ' + estKcal + ' 千卡');
     reasons.push('要点：' + pick.tips);
 
@@ -1281,7 +1306,7 @@
     const tb = buildTaskBrief(state.tasks);
     lines.push(`待办：${tb.pending.length} 件未完成` + (tb.mustDo.length ? `（首要：${tb.mustDo.map(t => t.title).join('、')}）` : ''));
     const fit = state.fitness.logs[today];
-    lines.push(fit?.done ? `健身：今日已完成 ${fit.minutes || 20} 分钟` : `健身：今日未完成，推荐「${buildFitnessRecommendation(state.fitness && state.fitness.prefs || {}).plan.name}」`);
+    lines.push(fit?.done ? `健身：今日已完成 ${fit.minutes || 20} 分钟` : `健身：今日未完成，推荐「${buildFitnessRecommendation(state.fitness && state.fitness.prefs || {}, state.gender).plan.name}」`);
     const ml = state.meals.logs[today] || {};
     lines.push(`三餐打卡：早${ml.breakfast ? '✓' : '○'} 午${ml.lunch ? '✓' : '○'} 晚${ml.dinner ? '✓' : '○'}`);
     const medLeft = state.medicines.filter(m => !m.takenDates?.[today]).length;
@@ -2040,6 +2065,7 @@
     ALLERGEN_OPTIONS,
     MEAL_FEELS,
     buildFitnessRecommendation,
+    GENDER_OPTIONS,
     FITNESS_GOALS,
     FITNESS_LEVELS,
     FITNESS_FEELS,

@@ -798,7 +798,7 @@
     }
 
     if (m.id === 'fitness') {
-      const plan = D.buildFitnessRecommendation(state.fitness.prefs || {}).plan;
+      const plan = D.buildFitnessRecommendation(state.fitness.prefs || {}, state.gender).plan;
       const log = state.fitness.logs[today];
       const done = !!log?.done;
       const flipped = flippedCards.has('fitness');
@@ -1087,7 +1087,7 @@
     }
 
     if (m.id === 'sports') {
-      const rec = D.buildSportRecommendation(state.sports.prefs || {}, state.weather);
+      const rec = D.buildSportRecommendation(state.sports.prefs || {}, state.weather, state.gender);
       const sLog = state.sports.logs[today];
       return `
         <article class="glass-card interactive module-card ${m.span} stagger-item" style="${delayStyle}" data-open-modal="sports">
@@ -1342,6 +1342,16 @@
           <span class="soft-tag">修改</span>
         </div>
         <div class="setting-row" style="align-items:flex-start;">
+          ${iconChipHtml('fitness', '#6B9B6E')}
+          <div class="setting-text" style="flex:1;">
+            <div class="setting-title">性别</div>
+            <div class="setting-sub">影响健身 / 运动的推荐侧重与建议（当前：${(state.gender || 'female') === 'male' ? '男' : '女'}）</div>
+            <div class="pill-row" style="margin-top:8px;">
+              ${D.GENDER_OPTIONS.map(gd => `<button type="button" class="filter-pill ${(state.gender || 'female') === gd.key ? 'active' : ''}" data-set-gender="${gd.key}">${gd.label}</button>`).join('')}
+            </div>
+          </div>
+        </div>
+        <div class="setting-row" style="align-items:flex-start;">
           ${iconChipHtml('sleep', '#0E7490')}
           <div class="setting-text" style="flex:1;">
             <div class="setting-title">视觉主题</div>
@@ -1554,7 +1564,7 @@
     if (activeModal === 'fitness') {
       state.fitness.prefs = state.fitness.prefs || { goal: 'shape', level: 'beginner', minutes: 15, focus: 'full', equipment: 'none', quiet: false, feel: 'normal' };
       const prefs = state.fitness.prefs;
-      const rec = D.buildFitnessRecommendation(prefs);
+      const rec = D.buildFitnessRecommendation(prefs, state.gender);
       const plan = rec.plan;
       const log = state.fitness.logs[today];
       const mins = String(Math.floor(fitnessTimer.seconds / 60)).padStart(2, '0');
@@ -1579,6 +1589,10 @@
         <div class="detail-section">
           <h4>你的需求（改完下面推荐实时更新）</h4>
           ${fitNoteMode ? '<div style="font-size:11.5px;color:var(--text-tertiary);margin-bottom:8px;">已由你的输入接管，下方内置选项已停用（清空输入可恢复手动选择）</div>' : ''}
+          <div class="pref-group">
+            <label class="field-label">性别（影响训练侧重与强度）</label>
+            <div class="pill-row">${D.GENDER_OPTIONS.map(gd => `<button type="button" class="filter-pill ${(state.gender || 'female') === gd.key ? 'active' : ''}" data-set-gender="${gd.key}">${gd.label}</button>`).join('')}</div>
+          </div>
           <div class="pref-group">
             <label class="field-label">目标</label>
             <div class="pill-row">${D.FITNESS_GOALS.map(g => fitPill(prefs.goal === g.key, `data-fit-goal="${g.key}"`, g.label)).join('')}</div>
@@ -2023,7 +2037,7 @@
     if (activeModal === 'sports') {
       state.sports.prefs = state.sports.prefs || { type: '全部', venue: '不限', minutes: 30, feel: 'normal', note: '' };
       const sp = state.sports.prefs;
-      const rec = D.buildSportRecommendation(sp, state.weather);
+      const rec = D.buildSportRecommendation(sp, state.weather, state.gender);
       const sLog = state.sports.logs[today];
       titleWrap.innerHTML = `${iconChipHtml('sport', '#E0653A')}<div><div style="font-size:16px;font-weight:750;">运动 · 推荐与记录</div><div style="font-size:12px;color:var(--text-secondary);">${esc(rec.pick.name)} · ${rec.pick.min} 分钟</div></div>`;
       const sportNoteMode = !!String(sp.note || '').trim();
@@ -2032,6 +2046,10 @@
         <div class="detail-section">
           <h4>你的需求（改完下面推荐实时更新）</h4>
           ${sportNoteMode ? '<div style="font-size:11.5px;color:var(--text-tertiary);margin-bottom:8px;">已由你的输入接管，下方内置选项已停用（清空输入可恢复手动选择）</div>' : ''}
+          <div class="pref-group">
+            <label class="field-label">性别（影响运动类型与强度推荐）</label>
+            <div class="pill-row">${D.GENDER_OPTIONS.map(gd => `<button type="button" class="filter-pill ${(state.gender || 'female') === gd.key ? 'active' : ''}" data-set-gender="${gd.key}">${gd.label}</button>`).join('')}</div>
+          </div>
           <div class="pref-group">
             <label class="field-label">偏好类型</label>
             <div class="pill-row">${D.SPORT_TYPES.map(t => sportPill(sp.type === t.key, `data-sport-type="${t.key}"`, t.label)).join('')}</div>
@@ -2622,6 +2640,16 @@
         return;
       }
 
+      const setGender = e.target.closest('[data-set-gender]');
+      if (setGender) {
+        state.gender = setGender.dataset.setGender === 'male' ? 'male' : 'female';
+        D.saveState(state);
+        if (activeModal) renderModalContent();
+        renderAll();
+        toast(`已设置为「${state.gender === 'male' ? '男' : '女'}」，健身/运动推荐已按性别调整`);
+        return;
+      }
+
       const quickEnt = e.target.closest('[data-quick-ent]');
       if (quickEnt) {
         state.entertainment.logs[today] = { activity: quickEnt.dataset.quickEnt, note: '轻松愉快' };
@@ -2915,7 +2943,7 @@
         }
         if (act === 'finish-fitness') {
           if (fitnessTimer.interval) { clearInterval(fitnessTimer.interval); fitnessTimer.interval = null; fitnessTimer.running = false; }
-          const plan = D.buildFitnessRecommendation(state.fitness.prefs || {}).plan;
+          const plan = D.buildFitnessRecommendation(state.fitness.prefs || {}, state.gender).plan;
           const mins = Math.max(1, Math.round(fitnessTimer.seconds / 60) || plan.minutes);
           state.fitness.logs[today] = { done: true, minutes: mins, calories: plan.calories, intensity: plan.intensity };
           fitnessTimer.seconds = 0;
