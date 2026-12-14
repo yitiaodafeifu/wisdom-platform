@@ -256,6 +256,7 @@
         hidden: false,
         energy: 82,
         intimacy: 15,
+        appearance: 'blob', // blob | dragon | cat | dog
       },
       homeFilter: 'all', // all | health | daily
       moduleOrder: MODULE_REGISTRY.map(m => m.id),
@@ -939,24 +940,24 @@
 
     if (sp.log) {
       if (sp.log.hours < sp.target - 0.5) {
-        parts.push(`昨晚睡了 ${sp.log.hours} 小时略偏少，建议今晚 ${sp.bedTime} 上床${sp.napNote ? '，中午补休一会儿' : ''}`);
+        parts.push(`昨晚睡了 ${sp.log.hours} 小时有点少，辛苦啦，今晚 ${sp.bedTime} 就上床歇歇吧${sp.napNote ? '，中午记得补一小觉' : ''}`);
       } else {
-        parts.push(`昨晚睡满 ${sp.log.hours} 小时精力不错`);
+        parts.push(`昨晚睡满 ${sp.log.hours} 小时，精神应该不错`);
       }
     } else {
-      parts.push('昨晚睡眠还未记录');
+      parts.push('昨晚的睡眠还没记，要不要现在补一笔');
     }
 
     if (tb.pending.length > 0) {
-      parts.push(`待办剩 ${tb.pending.length} 件（首推「${tb.mustDo[0].title}」）`);
+      parts.push(`还有 ${tb.pending.length} 件事，先做「${tb.mustDo[0].title}」就好，别给自己太大压力`);
     } else {
-      parts.push('待办已全部清空');
+      parts.push('待办都清空了，今天可以安心啦');
     }
 
     if (!fitDone) {
-      parts.push(`今日天气 ${state.weather.temperature}°C，${wp.umbrella ? '出门别忘带伞' : '适合抽 20 分钟做个激活训练'}`);
+      parts.push(`今天 ${state.weather.temperature}°C，${wp.umbrella ? '出门记得带伞' : '不赶时间的话，抽 20 分钟活动一下会更舒服'}`);
     } else if (!ml.dinner) {
-      parts.push('今日运动已达标，晚上按轻负担饮食收尾即可');
+      parts.push('今天运动已经达标，晚上吃清淡一点收个尾就好');
     }
 
     return parts.join('；') + '。';
@@ -1161,8 +1162,18 @@
     return 'night';
   }
 
+  const THEME_OPTIONS = [
+    { key: 'light', label: '白天', color: '#6b57d6', desc: '浅色液态玻璃' },
+    { key: 'dark', label: '夜间', color: '#38bdf8', desc: '深空极光' },
+    { key: 'warm', label: '暖阳', color: '#f59e0b', desc: '蜜桃暖调' },
+    { key: 'forest', label: '森野', color: '#10b981', desc: '松绿自然' },
+    { key: 'ocean', label: '海盐', color: '#3b82f6', desc: '蓝调清爽' },
+    { key: 'rose', label: '樱花', color: '#ec4899', desc: '粉紫梦幻' },
+  ];
+
   function resolveTheme(state) {
-    return (state.theme === 'dark') ? 'dark' : 'light';
+    const t = state && state.theme;
+    return THEME_OPTIONS.some(o => o.key === t) ? t : 'light';
   }
 
   /* ---------- 跨模块智能联动引擎 ---------- */
@@ -1282,24 +1293,24 @@
 
     const pool = [];
     if (hour >= 23 || hour < 5) {
-      pool.push(`已经 ${hour} 点啦，快去洗漱睡觉吧，熬夜我也会心疼的 🌙`);
+      pool.push(`都 ${hour} 点啦，快去洗漱睡吧，熬夜我会心疼你的 🌙`);
     }
     if (sp.log && sp.log.hours < sp.target - 0.5) {
-      pool.push(`昨晚只睡了 ${sp.log.hours} 小时，记得中午眯 15 分钟补补电 ⚡`);
+      pool.push(`昨晚才睡 ${sp.log.hours} 小时，辛苦啦，中午眯 15 分钟补补电 ⚡`);
     }
     if (medLeft.length > 0) {
-      pool.push(`今天还有 ${medLeft.length} 次药没吃（${medLeft[0].name}），别忘啦 💊`);
+      pool.push(`还有 ${medLeft.length} 次药没吃（${medLeft[0].name}），记得按时哦，身体要紧 💊`);
     }
     if (tb.pending.length > 0) {
-      pool.push(`优先保住「${tb.mustDo[0].title}」，搞定它就轻松一半 ✨`);
+      pool.push(`别慌，先抓住「${tb.mustDo[0].title}」，做完就轻松一半啦，我陪着你 ✨`);
     } else {
-      pool.push('待办全部清空！你今天效率也太高了吧 🎉');
+      pool.push('待办都清空啦，你今天真的超棒，好好休息一下吧 🎉');
     }
     if (wa.umbrella) {
-      pool.push(`外面有雨，出门记得带伞别淋着 ☔`);
+      pool.push(`外面有雨，出门带把伞，别淋着自己 ☔`);
     }
     pool.push('戳我可以摸摸头，按住我可以拖到屏幕任意角落哦 ~');
-    pool.push('点我右上角小菜单，我可以陪你开启 25 分钟番茄专注 🍅');
+    pool.push('点我右上角小菜单，我可以陪你开启 25 分钟番茄专注，一起加油 🍅');
     return pool[Math.floor(Math.random() * pool.length)];
   }
 
@@ -1729,6 +1740,7 @@
     pickPetThought,
     solarPhase,
     resolveTheme,
+    THEME_OPTIONS,
     computeSmartLinks,
     fetchRealWeather,
     ipLocation,

@@ -12,6 +12,12 @@
   let fitnessTimer = { running: false, seconds: 0, interval: null };
   let wardrobePhoto = null; // 待录入单品的照片 dataURL
   let fitnessSearch = { q: '', group: '全部' };
+  const PET_APPEARANCES = [
+    { key: 'blob', label: '团子', emoji: '🫧' },
+    { key: 'dragon', label: '奶龙', emoji: '🐉' },
+    { key: 'cat', label: '小猫', emoji: '🐱' },
+    { key: 'dog', label: '小狗', emoji: '🐶' },
+  ];
   let flippedCards = new Set();
   let petUi = {
     mood: 'idle', // idle | happy | eating
@@ -390,8 +396,9 @@
   function applyTheme() {
     const resolved = D.resolveTheme(state);
     document.body.setAttribute('data-theme', resolved);
-    $('#theme-icon-sun').classList.toggle('hidden', resolved === 'dark');
-    $('#theme-icon-moon').classList.toggle('hidden', resolved === 'light');
+    const isDark = resolved === 'dark';
+    $('#theme-icon-sun').classList.toggle('hidden', isDark);
+    $('#theme-icon-moon').classList.toggle('hidden', !isDark);
     const onIco = $('#sound-icon-on');
     const offIco = $('#sound-icon-off');
     if (onIco && offIco) {
@@ -402,12 +409,12 @@
 
   /* ---------- 首页「今天」渲染 ---------- */
   function greetingText(hour) {
-    if (hour < 5) return '还没睡';
-    if (hour < 11) return '早上好';
-    if (hour < 13) return '中午好';
-    if (hour < 18) return '下午好';
-    if (hour < 23) return '晚上好';
-    return '夜深了';
+    if (hour < 5) return '这么晚还没休息，辛苦啦';
+    if (hour < 11) return '早安，今天也要照顾好自己';
+    if (hour < 13) return '中午好，记得好好吃饭';
+    if (hour < 18) return '下午好，别太累了';
+    if (hour < 23) return '晚上好，慢慢收个尾吧';
+    return '夜深了，该睡了哦';
   }
 
   function renderToday() {
@@ -1290,13 +1297,20 @@
           </div>
           <span class="soft-tag">修改</span>
         </div>
-        <div class="setting-row clickable" data-action="toggle-theme">
+        <div class="setting-row" style="align-items:flex-start;">
           ${iconChipHtml('sleep', '#0E7490')}
-          <div class="setting-text">
+          <div class="setting-text" style="flex:1;">
             <div class="setting-title">视觉主题</div>
-            <div class="setting-sub">${state.theme === 'dark' ? '夜间模式 · 深空极光玻璃' : '白天模式 · 浅色液态玻璃'}</div>
+            <div class="setting-sub">选一套你喜欢的配色，随时可换</div>
+            <div class="theme-swatches" style="margin-top:10px;">
+              ${D.THEME_OPTIONS.map(t => `
+                <button type="button" class="theme-swatch ${state.theme === t.key ? 'active' : ''}" data-set-theme="${t.key}" title="${t.label} · ${t.desc}">
+                  <span class="theme-swatch-dot" style="background:${t.color};"></span>
+                  <span class="theme-swatch-label">${t.label}</span>
+                </button>
+              `).join('')}
+            </div>
           </div>
-          <span class="soft-tag">${state.theme === 'dark' ? '🌙 夜间' : '☀️ 白天'} · 点按切换</span>
         </div>
         <div class="setting-row clickable" data-action="toggle-notify">
           ${iconChipHtml('pill', '#B56B66')}
@@ -2459,6 +2473,15 @@
         commit(); renderModalContent(); return;
       }
 
+      const setTheme = e.target.closest('[data-set-theme]');
+      if (setTheme) {
+        state.theme = setTheme.dataset.setTheme;
+        applyTheme(); commit(); renderModalContent();
+        const t = D.THEME_OPTIONS.find(x => x.key === state.theme);
+        toast(`已切换「${t ? t.label : state.theme}」主题`);
+        return;
+      }
+
       const quickEnt = e.target.closest('[data-quick-ent]');
       if (quickEnt) {
         state.entertainment.logs[today] = { activity: quickEnt.dataset.quickEnt, note: '轻松愉快' };
@@ -2540,9 +2563,12 @@
         if (act === 'go-settings') switchTab('settings');
         if (act === 'toggle-reorder') { reorderMode = !reorderMode; renderToday(); }
         if (act === 'toggle-theme') {
-          state.theme = state.theme === 'dark' ? 'light' : 'dark';
+          const list = D.THEME_OPTIONS;
+          const idx = list.findIndex(t => t.key === state.theme);
+          const next = list[(idx + 1 + list.length) % list.length];
+          state.theme = next.key;
           applyTheme(); commit();
-          toast(state.theme === 'dark' ? '已切换至夜间模式 🌙' : '已切换至白天模式 ☀️');
+          toast(`已切换「${next.label} · ${next.desc}」主题`);
         }
         if (act === 'open-poster') openModal('daily-poster');
         if (act === 'save-poster') {
@@ -3407,6 +3433,10 @@
             <button type="button" class="pet-menu-btn" data-pet-act="breath">🫧 4-7-8 呼吸解压</button>
             <button type="button" class="pet-menu-btn" data-pet-act="chat">💬 和小智聊一句</button>
             <button type="button" class="pet-menu-btn" data-pet-act="cmd">⚡ 快捷记待办</button>
+            <div class="pet-menu-divider"></div>
+            ${PET_APPEARANCES.map(a => `
+              <button type="button" class="pet-menu-btn ${(p.appearance || 'blob') === a.key ? 'active' : ''}" data-pet-appearance="${a.key}">${a.emoji} 换成${a.label}</button>
+            `).join('')}
             <button type="button" class="pet-menu-btn" data-pet-act="hide" style="color:var(--text-tertiary);">🫥 收起成角落光球</button>
           </div>
         ` : ''}
@@ -3414,7 +3444,7 @@
         <div class="pet-orb-wrap" id="pet-drag-handle" title="点我摸摸头，可拖拽停靠，也可拖入待办文字">
           <div class="pet-aura"></div>
           ${evolved ? '<div class="pet-halo-ring"></div>' : ''}
-          <div class="pet-body ${petUi.mood === 'happy' ? 'happy' : ''} ${evolved ? 'evolved' : ''}" id="pet-body">
+          <div class="pet-body ${p.appearance || 'blob'} ${petUi.mood === 'happy' ? 'happy' : ''} ${evolved ? 'evolved' : ''}" id="pet-body">
             <span class="pet-accessory">${accessory}</span>
             <div class="pet-eyes">
               <div class="pet-eye ${eyeCls}">${eyeCls ? '' : '<div class="pet-pupil"></div>'}</div>
@@ -3537,6 +3567,19 @@
         renderPet();
         return;
       }
+      const appearanceBtn = e.target.closest('[data-pet-appearance]');
+      if (appearanceBtn) {
+        state.pet = state.pet || {};
+        state.pet.appearance = appearanceBtn.dataset.petAppearance;
+        D.saveState(state);
+        petUi.menuOpen = false;
+        const a = PET_APPEARANCES.find(x => x.key === state.pet.appearance);
+        playTone('pop');
+        petSay(`我变成${a ? a.label : '新形象'}啦，还认得我吗？${a ? a.emoji : ''}`, 3500);
+        renderPet();
+        return;
+      }
+
       const actBtn = e.target.closest('[data-pet-act]');
       if (actBtn) {
         const act = actBtn.dataset.petAct;

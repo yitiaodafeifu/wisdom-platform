@@ -93,6 +93,66 @@ body[data-theme="dark"] {
   --input-bg: rgba(255, 255, 255, 0.07);
 }
 
+/* 暖阳 · 蜜桃暖调（浅底） */
+body[data-theme="warm"] {
+  --accent: #d97706;
+  --accent-soft: rgba(217, 119, 6, 0.14);
+  --accent-grad: linear-gradient(135deg, #f59e0b 0%, #e11d48 100%);
+  --peach-grad: linear-gradient(135deg, #e11d48 0%, #f59e0b 100%);
+  --glass-shadow:
+    0 12px 32px -6px rgba(245, 158, 11, 0.16),
+    0 10px 26px -8px rgba(225, 29, 72, 0.14),
+    0 2px 6px rgba(27, 33, 56, 0.04);
+  --glass-shadow-hover:
+    0 20px 44px -8px rgba(217, 119, 6, 0.24),
+    0 12px 30px -8px rgba(225, 29, 72, 0.18);
+}
+
+/* 森野 · 松绿自然（浅底） */
+body[data-theme="forest"] {
+  --accent: #059669;
+  --accent-soft: rgba(5, 150, 105, 0.14);
+  --accent-grad: linear-gradient(135deg, #10b981 0%, #0e7490 100%);
+  --peach-grad: linear-gradient(135deg, #059669 0%, #10b981 100%);
+  --glass-shadow:
+    0 12px 32px -6px rgba(16, 185, 129, 0.16),
+    0 10px 26px -8px rgba(14, 116, 144, 0.14),
+    0 2px 6px rgba(27, 33, 56, 0.04);
+  --glass-shadow-hover:
+    0 20px 44px -8px rgba(5, 150, 105, 0.24),
+    0 12px 30px -8px rgba(14, 116, 144, 0.18);
+}
+
+/* 海盐 · 蓝调清爽（浅底） */
+body[data-theme="ocean"] {
+  --accent: #2563eb;
+  --accent-soft: rgba(37, 99, 235, 0.14);
+  --accent-grad: linear-gradient(135deg, #3b82f6 0%, #06b6d4 100%);
+  --peach-grad: linear-gradient(135deg, #2563eb 0%, #06b6d4 100%);
+  --glass-shadow:
+    0 12px 32px -6px rgba(59, 130, 246, 0.16),
+    0 10px 26px -8px rgba(6, 182, 212, 0.14),
+    0 2px 6px rgba(27, 33, 56, 0.04);
+  --glass-shadow-hover:
+    0 20px 44px -8px rgba(37, 99, 235, 0.24),
+    0 12px 30px -8px rgba(6, 182, 212, 0.18);
+}
+
+/* 樱花 · 粉紫梦幻（浅底） */
+body[data-theme="rose"] {
+  --accent: #db2777;
+  --accent-soft: rgba(219, 39, 119, 0.14);
+  --accent-grad: linear-gradient(135deg, #ec4899 0%, #8b5cf6 100%);
+  --peach-grad: linear-gradient(135deg, #db2777 0%, #ec4899 100%);
+  --glass-shadow:
+    0 12px 32px -6px rgba(236, 72, 153, 0.16),
+    0 10px 26px -8px rgba(139, 92, 246, 0.14),
+    0 2px 6px rgba(27, 33, 56, 0.04);
+  --glass-shadow-hover:
+    0 20px 44px -8px rgba(219, 39, 119, 0.24),
+    0 12px 30px -8px rgba(139, 92, 246, 0.18);
+}
+
 *,
 *::before,
 *::after {
@@ -772,6 +832,44 @@ body[data-theme="dark"] .glass-card::before {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+/* 视觉主题色卡选择器 */
+.theme-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.theme-swatch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--glass-inner);
+  border: 1px solid var(--glass-hairline);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  transition: all 0.2s ease;
+}
+
+.theme-swatch.active {
+  background: var(--accent-grad);
+  color: #fff;
+  border-color: transparent;
+}
+
+.theme-swatch-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.theme-swatch-label {
+  white-space: nowrap;
 }
 
 /* 时间轴卡片 */
@@ -2075,6 +2173,65 @@ body[data-theme="dark"] .glass-switch {
   transform: scale(1.06);
 }
 
+/* 桌宠形象：奶龙 */
+.pet-body.dragon {
+  background:
+    radial-gradient(circle at 30% 24%, rgba(255, 255, 255, 0.98) 0%, rgba(255, 255, 255, 0.4) 30%, transparent 56%),
+    linear-gradient(145deg, rgba(255, 255, 255, 0.96) 0%, rgba(241, 245, 249, 0.94) 55%, rgba(214, 226, 235, 0.92) 100%);
+}
+.pet-body.dragon::before,
+.pet-body.dragon::after {
+  content: '';
+  position: absolute;
+  top: -9px;
+  width: 11px;
+  height: 15px;
+  background: linear-gradient(180deg, #fbbf24, #f59e0b);
+  border-radius: 6px 6px 3px 3px;
+  box-shadow: inset 0 -2px 3px rgba(0, 0, 0, 0.12);
+}
+.pet-body.dragon::before { left: 13px; transform: rotate(-16deg); }
+.pet-body.dragon::after { right: 13px; transform: rotate(16deg); }
+
+/* 桌宠形象：小猫 */
+.pet-body.cat {
+  background:
+    radial-gradient(circle at 30% 24%, rgba(255, 255, 255, 0.92) 0%, rgba(255, 255, 255, 0.28) 30%, transparent 56%),
+    linear-gradient(145deg, rgba(251, 191, 36, 0.92) 0%, rgba(249, 115, 22, 0.82) 60%, rgba(251, 146, 60, 0.88) 100%);
+}
+.pet-body.cat::before,
+.pet-body.cat::after {
+  content: '';
+  position: absolute;
+  top: -8px;
+  width: 0;
+  height: 0;
+  border-left: 8px solid transparent;
+  border-right: 8px solid transparent;
+  border-bottom: 14px solid #f59e0b;
+}
+.pet-body.cat::before { left: 9px; transform: rotate(-8deg); }
+.pet-body.cat::after { right: 9px; transform: rotate(8deg); }
+
+/* 桌宠形象：小狗 */
+.pet-body.dog {
+  background:
+    radial-gradient(circle at 30% 24%, rgba(255, 255, 255, 0.88) 0%, rgba(255, 255, 255, 0.22) 30%, transparent 56%),
+    linear-gradient(145deg, rgba(184, 138, 96, 0.96) 0%, rgba(150, 104, 66, 0.9) 60%, rgba(194, 154, 116, 0.92) 100%);
+}
+.pet-body.dog::before,
+.pet-body.dog::after {
+  content: '';
+  position: absolute;
+  top: -6px;
+  width: 17px;
+  height: 21px;
+  background: linear-gradient(180deg, #a0724b, #8a5c3a);
+  border-radius: 50% 50% 42% 42%;
+}
+.pet-body.dog::before { left: 4px; transform: rotate(-24deg); }
+.pet-body.dog::after { right: 4px; transform: rotate(24deg); }
+
 .pet-body.happy {
   animation: petJump 0.55s cubic-bezier(0.22, 1.4, 0.36, 1);
 }
@@ -2217,6 +2374,17 @@ body[data-theme="dark"] .glass-switch {
 
 .pet-menu-btn:hover {
   background: var(--glass-inner-hover);
+}
+
+.pet-menu-btn.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.pet-menu-divider {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--glass-hairline);
 }
 
 .pet-mini-orb {
