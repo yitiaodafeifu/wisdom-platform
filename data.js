@@ -604,6 +604,7 @@
     { key: 'back', label: '背' },
     { key: 'legs', label: '腿臀' },
     { key: 'arms', label: '肩臂' },
+    { key: 'core', label: '核心' },
     { key: 'recovery', label: '恢复' },
   ];
   const FOCUS_GROUPS = {
@@ -612,6 +613,7 @@
     back: ['背', '臂'],
     legs: ['腿', '臀'],
     arms: ['肩', '臂'],
+    core: ['核心'],
     recovery: ['恢复'],
   };
   const NOISY_EXERCISES = { jumping_jack: true, mountain_climber: true };
@@ -625,20 +627,28 @@
   function buildFitnessRecommendation(prefs) {
     const p = prefs || {};
     const reasons = [];
-    const goal = p.goal || 'shape';
+    let goal = p.goal || 'shape';
     const level = p.level || 'beginner';
     const minutes = p.minutes || 15;
-    const focus = p.focus || 'full';
+    let focus = p.focus || 'full';
     const equipment = p.equipment || 'none';
     const quiet = !!p.quiet;
-    const feel = p.feel || 'normal';
+    let feel = p.feel || 'normal';
     const note = String(p.note || '').trim();
 
+    // 自由输入优先：直接根据用户描述驱动目标/部位/状态，放弃默认
+    if (note) {
+      if (/减[肥脂]|瘦|燃脂|暴汗|出汗|体能/.test(note)) { goal = 'fatLoss'; reasons.push('按你说的「' + note + '」→ 减脂燃脂方向'); }
+      if (/增肌|长肌肉|力量|壮|维度/.test(note)) { goal = 'muscle'; reasons.push('按你说的「' + note + '」→ 增肌力量方向'); }
+      if (/肚|腹|核心|腰|马甲线/.test(note)) { focus = 'core'; reasons.push('重点练核心/腹部'); }
+      else if (/腿|臀|下肢|深蹲/.test(note)) { focus = 'legs'; reasons.push('重点练腿臀'); }
+      else if (/胸|俯卧撑/.test(note)) { focus = 'chest'; reasons.push('重点练胸'); }
+      else if (/背|划船/.test(note)) { focus = 'back'; reasons.push('重点练背'); }
+      else if (/手臂|臂|拜拜肉|肩/.test(note)) { focus = 'arms'; reasons.push('重点练肩臂'); }
+      if (/放松|拉伸|舒缓|不累|轻/.test(note)) { feel = 'tired'; focus = 'recovery'; reasons.push('按你说的「' + note + '」→ 以放松舒缓为主'); }
+    }
+
     let variant = 0;
-    if (note && /减[肥脂]|瘦|燃脂/.test(note)) { variant = 2; reasons.push('你说想「' + note + '」→ 按减脂燃脂方向'); }
-    else if (note && /增肌|长肌肉|力量|壮/.test(note)) { variant = 1; reasons.push('你说想「' + note + '」→ 按增肌力量方向'); }
-    else if (note && /放松|拉伸|舒缓|不累/.test(note)) { variant = 3; reasons.push('你说想「' + note + '」→ 以放松舒缓为主'); }
-    else if (note) { reasons.push('你的补充需求：' + note); }
     if (goal === 'fatLoss') { variant = 2; reasons.push('目标减脂 → 燃脂循环'); }
     else if (goal === 'muscle') { variant = 1; reasons.push('目标增肌 → 核心与肩背塑形'); }
     else if (goal === 'shape') { variant = 0; reasons.push('目标塑形 → 全身激活'); }
@@ -681,9 +691,17 @@
 
   function buildLeisureRecommendation(prefs) {
     const p = prefs || {};
-    const mood = p.mood || 'relax';
+    let mood = p.mood || 'relax';
     const minutes = p.minutes || 30;
+    const note = String(p.note || '').trim();
     const reasons = [];
+    if (note) {
+      if (/电影|片|剧|视频|学习|充电|播客/.test(note)) { mood = 'charge'; reasons.push('你想「' + note + '」→ 按充电/内容类推荐'); }
+      else if (/出去|户外|散步|走走|运动|透透气/.test(note)) { mood = 'relax'; reasons.push('你想「' + note + '」→ 按出门走走/放空推荐'); }
+      else if (/焦虑|烦|静不下来|乱/.test(note)) { mood = 'anxious'; reasons.push('你想「' + note + '」→ 按静心放松推荐'); }
+      else if (/无聊|没事|打发/.test(note)) { mood = 'bored'; reasons.push('你想「' + note + '」→ 按轻成就感推荐'); }
+      else reasons.push('你的想法：' + note);
+    }
     const scored = LEISURE_PICKS.map(pick => {
       let score = 0;
       const m = pick.mood || '';
@@ -702,8 +720,6 @@
     reasons.push('按「' + moodLabel + '」+ 可用 ' + minutes + ' 分钟 → 推荐 ' + pick.name);
     if (pick.minutes > minutes) reasons.push('推荐项目需 ' + pick.minutes + ' 分钟，可缩短进行');
     reasons.push('预期感受：' + (pick.mood || ''));
-    const note = String(p.note || '').trim();
-    if (note) reasons.push('你补充的想法：' + note + '（已纳入考虑）');
     return { pick, reasons };
   }
 
@@ -880,12 +896,20 @@
     const items = state.wardrobe.items || [];
     const w = state.weather;
     const prefs = state.wardrobe.prefs || { style: 'casual' };
-    const style = prefs.style || 'casual';
+    const note = String(prefs.note || '').trim();
+    // 自由输入优先：根据场合/需求直接定风格，放弃默认
+    let style = prefs.style || 'casual';
+    if (note) {
+      if (/面试|正式|上班|商务|开会|见客户|答辩/.test(note)) style = 'formal';
+      else if (/通勤|上课|出门|日常/.test(note)) style = 'commute';
+      else if (/运动|健身|跑步|休闲|约会|逛街|好看/.test(note)) style = 'casual';
+    }
     const styleLabel = style === 'commute' ? '通勤' : style === 'formal' ? '正式' : '休闲';
     const feelsLike = (w.temperature || 20) - ((w.windDay || 0) >= 20 ? 3 : 1);
     const rainy = (w.condition || '').includes('雨') || (w.precip || 0) >= 40;
-    const needOuter = feelsLike < 23;
-    const targetWarmth = feelsLike >= 25 ? 1 : feelsLike >= 20 ? 2 : feelsLike >= 14 ? 3 : 4;
+    let needOuter = feelsLike < 23;
+    let targetWarmth = feelsLike >= 25 ? 1 : feelsLike >= 20 ? 2 : feelsLike >= 14 ? 3 : 4;
+    if (note && /冷|保暖|怕冷|降温/.test(note)) { needOuter = true; targetWarmth = Math.max(targetWarmth, 4); }
 
     const pickByCat = (cat, offset = 0) => {
       const list = items.filter(i => i.category === cat);
@@ -908,7 +932,6 @@
     if (bottom) pieces.push(bottom);
     if (shoes) pieces.push(shoes);
 
-    const note = String(prefs.note || '').trim();
     const reason = `按「${styleLabel}」风格 · 体感约 ${feelsLike}°C${rainy ? ' · 有雨' : ''}` + (feelsLike < 23 ? '，适合「内搭 + 轻外搭」方便穿脱' : '，透气单穿最舒适') + (note ? '。你的要求：' + note : '');
     return { feelsLike, rainy, pieces, reason, style, styleLabel };
   }
