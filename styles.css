@@ -1939,6 +1939,10 @@ body[data-theme="dark"] .glass-switch {
   top: 0;
   user-select: none;
   touch-action: none;
+}
+
+/* 首屏不加过渡（直接落在正确位置），待首次渲染完成后再启用滑动手感 */
+.pet-root.settled {
   transition: transform 0.42s cubic-bezier(0.22, 1.28, 0.36, 1);
 }
 

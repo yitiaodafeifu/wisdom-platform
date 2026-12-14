@@ -3253,6 +3253,8 @@
     const root = $('#pet-root');
     if (!root) return;
     renderPet();
+    // 首次渲染完成后（下一帧）再启用位移过渡，避免首屏从左上角滑入的卡顿
+    requestAnimationFrame(() => requestAnimationFrame(() => root.classList.add('settled')));
 
     // 自然眨眼定时器
     setInterval(() => {
