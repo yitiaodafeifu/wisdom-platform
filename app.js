@@ -1458,6 +1458,194 @@
     if (dt < 2 || dist < 2) return 0;
     return dt / (dist / 1000);
   }
+  function getRunSnapshot() {
+    if (runTracker.active) {
+      return {
+        date: D.todayKey(),
+        durationSec: runTracker.elapsedSec,
+        distanceM: runTracker.distanceM,
+        paceSecPerKm: runCalcPace(),
+        points: runTracker.points,
+      };
+    }
+    const runs = (state.sports && state.sports.runs) || [];
+    if (runTracker.viewRunId) {
+      const found = runs.find(r => r.id === runTracker.viewRunId);
+      if (found) return found;
+    }
+    return runs[0] || null;
+  }
+
+  /* 生成可分享的跑步海报（Canvas → PNG） */
+  function drawRunPosterCanvas(snap) {
+    const c = document.createElement('canvas');
+    c.width = 720; c.height = 1080;
+    const ctx = c.getContext('2d');
+    const W = 720, H = 1080;
+    const FONT = "'PingFang SC','Microsoft YaHei UI','Microsoft YaHei',sans-serif";
+    const rr = (x, y, w, h, r) => {
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(x, y, w, h, r);
+      else ctx.rect(x, y, w, h);
+    };
+    // 背景渐变 + 光斑
+    const g = ctx.createLinearGradient(0, 0, W, H);
+    g.addColorStop(0, '#eef6ff'); g.addColorStop(0.55, '#f6f1ff'); g.addColorStop(1, '#e6f7ee');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    const blob = (x, y, r, color) => {
+      const rg = ctx.createRadialGradient(x, y, 0, x, y, r);
+      rg.addColorStop(0, color); rg.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    };
+    blob(90, 80, 230, 'rgba(224,101,58,0.16)');
+    blob(640, 430, 250, 'rgba(56,189,248,0.16)');
+    blob(140, 1000, 240, 'rgba(16,185,129,0.14)');
+    // 白色卡片
+    ctx.fillStyle = 'rgba(255,255,255,0.72)';
+    ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+    ctx.lineWidth = 2;
+    rr(34, 34, W - 68, H - 68, 34); ctx.fill(); ctx.stroke();
+
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = '#E0653A';
+    ctx.font = `700 24px ${FONT}`;
+    ctx.fillText('🏃 跑步记录', 72, 108);
+    ctx.fillStyle = '#111827';
+    ctx.font = `800 30px ${FONT}`;
+    ctx.fillText(String(snap.date || D.todayKey()), 72, 152);
+    ctx.fillStyle = '#6b7280';
+    ctx.font = `500 20px ${FONT}`;
+    ctx.fillText('个人智慧平台 · 跑步监测', W - 72 - ctx.measureText('个人智慧平台 · 跑步监测').width, 112);
+
+    // 距离大数字
+    const km = ((snap.distanceM || 0) / 1000).toFixed(2);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#E0653A';
+    ctx.font = `800 136px ${FONT}`;
+    const kmW = ctx.measureText(km).width;
+    ctx.fillText(km, W / 2 - 26, 368);
+    ctx.fillStyle = '#374151';
+    ctx.font = `700 40px ${FONT}`;
+    ctx.fillText('km', W / 2 + kmW / 2 - 4, 368);
+    ctx.font = `500 22px ${FONT}`;
+    ctx.fillStyle = '#6b7280';
+    ctx.fillText('总里程', W / 2, 404);
+
+    // 三个统计卡片
+    const estKcal = Math.round((snap.distanceM || 0) / 1000 * 60);
+    const stats = [
+      { label: '用时', value: runFmtTime(snap.durationSec || 0) },
+      { label: '平均配速', value: runFmtPace(snap.paceSecPerKm || 0) + '/km' },
+      { label: '消耗', value: estKcal + ' 千卡' },
+    ];
+    const bw = (W - 144 - 32) / 3;
+    stats.forEach((s, i) => {
+      const bx = 72 + i * (bw + 16), by = 440, bh = 108;
+      ctx.fillStyle = 'rgba(255,255,255,0.78)';
+      ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+      ctx.lineWidth = 1.5;
+      rr(bx, by, bw, bh, 22); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#6b7280';
+      ctx.font = `600 20px ${FONT}`;
+      ctx.fillText(s.label, bx + bw / 2, by + 40);
+      ctx.fillStyle = '#111827';
+      ctx.font = `800 ${s.value.length > 9 ? 24 : 30}px ${FONT}`;
+      ctx.fillText(s.value, bx + bw / 2, by + 82);
+    });
+
+    // 路线图区域
+    const mx = 72, my = 590, mw = W - 144, mh = 360;
+    ctx.fillStyle = 'rgba(255,255,255,0.66)';
+    ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+    ctx.lineWidth = 1.5;
+    rr(mx, my, mw, mh, 24); ctx.fill(); ctx.stroke();
+    ctx.save();
+    rr(mx, my, mw, mh, 24); ctx.clip();
+    ctx.strokeStyle = 'rgba(100,116,139,0.12)';
+    ctx.lineWidth = 1;
+    for (let x = mx; x <= mx + mw; x += 40) { ctx.beginPath(); ctx.moveTo(x, my); ctx.lineTo(x, my + mh); ctx.stroke(); }
+    for (let y = my; y <= my + mh; y += 40) { ctx.beginPath(); ctx.moveTo(mx, y); ctx.lineTo(mx + mw, y); ctx.stroke(); }
+    const pts = snap.points || [];
+    if (pts.length >= 2) {
+      let minLat = Infinity, maxLat = -Infinity, minLng = Infinity, maxLng = -Infinity;
+      for (const p of pts) {
+        minLat = Math.min(minLat, p.lat); maxLat = Math.max(maxLat, p.lat);
+        minLng = Math.min(minLng, p.lng); maxLng = Math.max(maxLng, p.lng);
+      }
+      const pad = 46;
+      const latRange = Math.max(maxLat - minLat, 1e-5);
+      const lngRange = Math.max(maxLng - minLng, 1e-5);
+      const scale = Math.min((mw - pad * 2) / lngRange, (mh - pad * 2) / latRange);
+      const cx = (minLng + maxLng) / 2, cy = (minLat + maxLat) / 2;
+      const tx = p => mx + mw / 2 + (p.lng - cx) * scale;
+      const ty = p => my + mh / 2 - (p.lat - cy) * scale;
+      ctx.strokeStyle = '#E0653A';
+      ctx.lineWidth = 6; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      ctx.beginPath();
+      pts.forEach((p, i) => { const X = tx(p), Y = ty(p); if (i === 0) ctx.moveTo(X, Y); else ctx.lineTo(X, Y); });
+      ctx.stroke();
+      const s = pts[0], e = pts[pts.length - 1];
+      ctx.fillStyle = '#10b981'; ctx.beginPath(); ctx.arc(tx(s), ty(s), 9, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ef4444'; ctx.beginPath(); ctx.arc(tx(e), ty(e), 9, 0, Math.PI * 2); ctx.fill();
+      ctx.font = `700 16px ${FONT}`;
+      ctx.fillStyle = '#047857'; ctx.fillText('起', tx(s), ty(s) + 28);
+      ctx.fillStyle = '#b91c1c'; ctx.fillText('终', tx(e), ty(e) + 28);
+    } else {
+      ctx.fillStyle = '#9ca3af'; ctx.font = `500 22px ${FONT}`;
+      ctx.fillText('暂无轨迹数据', mx + mw / 2, my + mh / 2);
+    }
+    ctx.restore();
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#6b7280'; ctx.font = `600 20px ${FONT}`;
+    ctx.fillText('路线轨迹', mx + 20, my + mh - 16);
+
+    // 底部
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#374151'; ctx.font = `700 26px ${FONT}`;
+    ctx.fillText('每一步都算数，继续加油！', W / 2, 1012);
+    ctx.fillStyle = '#9ca3af'; ctx.font = `500 20px ${FONT}`;
+    ctx.fillText('个人智慧平台 · 跑步监测', W / 2, 1048);
+    return c;
+  }
+
+  function runPosterBlob(snap) {
+    return new Promise((resolve) => {
+      const cvs = drawRunPosterCanvas(snap);
+      if (cvs.toBlob) cvs.toBlob(b => resolve(b), 'image/png');
+      else resolve(null);
+    });
+  }
+
+  function downloadRunPoster(snap) {
+    const cvs = drawRunPosterCanvas(snap);
+    try {
+      const a = document.createElement('a');
+      a.href = cvs.toDataURL('image/png');
+      a.download = `跑步记录-${snap.date || D.todayKey()}.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      toast('跑步海报已保存为图片，可在相册/下载中查看');
+    } catch (_) {
+      toast('海报生成失败');
+    }
+  }
+
+  async function shareRunPoster(snap) {
+    try {
+      const blob = await runPosterBlob(snap);
+      if (blob) {
+        const file = new File([blob], `跑步记录-${snap.date || D.todayKey()}.png`, { type: 'image/png' });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], title: '我的跑步记录', text: `跑了 ${((snap.distanceM || 0) / 1000).toFixed(2)} km，配速 ${runFmtPace(snap.paceSecPerKm || 0)}/km` });
+          return;
+        }
+      }
+    } catch (_) { /* 用户取消或环境不支持，走下载 */ }
+    downloadRunPoster(snap);
+    toast('当前浏览器不支持直接分享，已为你保存图片，可发给朋友');
+  }
+
   function routeMapSvg(points) {
     const W = 520, H = 240, pad = 30;
     const pts = points || [];
@@ -2372,6 +2560,15 @@
           <div id="run-map">${routeMapSvg(shownPoints)}</div>
         </div>
 
+        <div class="detail-section">
+          <h4>成绩海报（可保存 / 分享）</h4>
+          <div class="pill-row">
+            <button type="button" class="glass-btn accent" data-action="run-poster">📸 保存海报图片</button>
+            <button type="button" class="glass-btn" data-action="run-share">📤 分享给朋友</button>
+          </div>
+          <div style="font-size:11.5px;color:var(--text-tertiary);margin-top:8px;line-height:1.6;">海报包含跑步路线图、里程、用时、配速和消耗；手机上保存为图片后会进入相册/下载，也可以直接通过系统分享发给朋友。</div>
+        </div>
+
         ${runs.length ? `
           <div class="detail-section">
             <h4>历史跑步记录 (${runs.length})</h4>
@@ -3082,6 +3279,16 @@
         if (act === 'run-sim') startRun(true);
         if (act === 'run-pause') toggleRunPause();
         if (act === 'run-finish') finishRun();
+        if (act === 'run-poster') {
+          const snap = getRunSnapshot();
+          if (!snap || (!snap.points || !snap.points.length)) { toast('先完成一次跑步再生成海报吧'); return; }
+          downloadRunPoster(snap);
+        }
+        if (act === 'run-share') {
+          const snap = getRunSnapshot();
+          if (!snap || (!snap.points || !snap.points.length)) { toast('先完成一次跑步再分享吧'); return; }
+          shareRunPoster(snap);
+        }
         if (act === 'open-poster') openModal('daily-poster');
         if (act === 'save-poster') {
           const cvs = $('#daily-poster-canvas');
