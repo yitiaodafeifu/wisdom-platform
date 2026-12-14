@@ -33,6 +33,16 @@
     return `${h}:${m}`;
   }
 
+  /* ---------- 地理距离（Haversine，米） ---------- */
+  function haversineMeters(lat1, lon1, lat2, lon2) {
+    const R = 6371000;
+    const rad = (v) => v * Math.PI / 180;
+    const dLat = rad(lat2 - lat1);
+    const dLon = rad(lon2 - lon1);
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(dLon / 2) ** 2;
+    return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
   /* ---------- 12 个内置模块注册表 ---------- */
   const MODULE_REGISTRY = [
     { id: 'weather', name: '天气', group: 'daily', color: '#5C93B8', span: 'span-6', icon: 'sun' },
@@ -364,6 +374,7 @@
       sports: {
         prefs: { type: '全部', venue: '不限', minutes: 30, feel: 'normal', note: '' },
         logs: {},
+        runs: [], // 跑步记录：{ id, date, startTs, durationSec, distanceM, paceSecPerKm, points:[{lat,lng,t}] }
       },
       work: {
         weekNumber: 12,
@@ -446,6 +457,9 @@
       // 迁移：旧默认「auto」现在统一回落到浅色，避免夜间自动切暗色让用户误以为颜色变了
       if (parsed.theme === 'auto') parsed.theme = 'light';
       if (parsed.sleep && !parsed.sleep.screen) parsed.sleep.screen = { enabled: true, events: [], sessions: [], lastAnalyzedAt: null };
+      if (parsed.sports && !Array.isArray(parsed.sports.runs)) parsed.sports.runs = [];
+      if (parsed.sports && !parsed.sports.logs) parsed.sports.logs = {};
+      if (parsed.sports && !parsed.sports.prefs) parsed.sports.prefs = { type: '全部', venue: '不限', minutes: 30, feel: 'normal', note: '' };
       if (parsed.sleep && !parsed.sleep.logs) parsed.sleep.logs = {};
       if (parsed.sleep && !parsed.sleep.bedTime) parsed.sleep.bedTime = '23:15';
       // 迁移：新版本新增的内置模块（如「运动」）补进旧存档的模块列表与开关
@@ -2223,6 +2237,7 @@
     LEISURE_PICKS,
     todayKey,
     addDaysKey,
+    haversineMeters,
     timeToMinutes,
     minutesToTime,
     loadState,

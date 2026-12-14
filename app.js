@@ -32,6 +32,12 @@
   let breathState = { active: false, timer: null, phase: 'inhale', label: '准备吸气', cycles: 0 };
   let fxApi = { burst: () => {}, ripple: () => {} };
   let audioCtx = null;
+  let runTracker = {
+    active: false, paused: false, simulated: false,
+    watchId: null, timer: null, theta: 0,
+    points: [], distanceM: 0, elapsedSec: 0,
+    viewRunId: null,
+  };
 
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
@@ -1424,6 +1430,188 @@
   }
 
   /* ---------- 模块详情抽屉 Modal ---------- */
+  /* ---------- 跑步监测（GPS 定位 / 模拟演示） ---------- */
+  function runFmtTime(sec) {
+    const s0 = Math.max(0, Math.round(Number(sec) || 0));
+    const h = Math.floor(s0 / 3600), m = Math.floor((s0 % 3600) / 60), s = s0 % 60;
+    return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`;
+  }
+  function runFmtPace(secPerKm) {
+    if (!secPerKm || !isFinite(secPerKm) || secPerKm <= 0) return "--'--\"";
+    const total = Math.round(secPerKm);
+    const m = Math.floor(total / 60), s = total % 60;
+    return `${m}'${String(s).padStart(2, '0')}"`;
+  }
+  function runCalcPace() {
+    return runTracker.distanceM > 20 ? runTracker.elapsedSec / (runTracker.distanceM / 1000) : 0;
+  }
+  function runCurrentPace() {
+    const pts = runTracker.points;
+    if (pts.length < 2) return 0;
+    const last = pts[pts.length - 1];
+    let ref = pts[0];
+    for (let i = pts.length - 1; i >= 0; i--) {
+      if (last.t - pts[i].t >= 8000) { ref = pts[i]; break; }
+    }
+    const dt = (last.t - ref.t) / 1000;
+    const dist = D.haversineMeters(ref.lat, ref.lng, last.lat, last.lng);
+    if (dt < 2 || dist < 2) return 0;
+    return dt / (dist / 1000);
+  }
+  function routeMapSvg(points) {
+    const W = 520, H = 240, pad = 30;
+    const pts = points || [];
+    if (pts.length < 2) {
+      return `<div class="map-empty">🗺 开始跑步后，路线轨迹会画在这里</div>`;
+    }
+    let minLat = Infinity, maxLat = -Infinity, minLng = Infinity, maxLng = -Infinity;
+    for (const p of pts) {
+      minLat = Math.min(minLat, p.lat); maxLat = Math.max(maxLat, p.lat);
+      minLng = Math.min(minLng, p.lng); maxLng = Math.max(maxLng, p.lng);
+    }
+    const latRange = Math.max(maxLat - minLat, 1e-5);
+    const lngRange = Math.max(maxLng - minLng, 1e-5);
+    const scale = Math.min((W - pad * 2) / lngRange, (H - pad * 2) / latRange);
+    const cx = (minLng + maxLng) / 2, cy = (minLat + maxLat) / 2;
+    const tx = (p) => (W / 2 + (p.lng - cx) * scale).toFixed(1);
+    const ty = (p) => (H / 2 - (p.lat - cy) * scale).toFixed(1);
+    const poly = pts.map(p => `${tx(p)},${ty(p)}`).join(' ');
+    const s = pts[0], e = pts[pts.length - 1];
+    return `<svg viewBox="0 0 ${W} ${H}" class="run-map-svg" preserveAspectRatio="xMidYMid meet">
+      <defs>
+        <linearGradient id="runmapbg" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#dbeafe" stop-opacity="0.6"/>
+          <stop offset="1" stop-color="#dcfce7" stop-opacity="0.6"/>
+        </linearGradient>
+        <pattern id="runmapgrid" width="40" height="40" patternUnits="userSpaceOnUse">
+          <path d="M 40 0 L 0 0 0 40" fill="none" stroke="currentColor" stroke-opacity="0.1" stroke-width="1"/>
+        </pattern>
+      </defs>
+      <rect width="${W}" height="${H}" rx="16" fill="url(#runmapbg)"/>
+      <rect width="${W}" height="${H}" rx="16" fill="url(#runmapgrid)"/>
+      <text x="${W - 16}" y="24" text-anchor="end" font-size="12" fill="currentColor" opacity="0.55" font-weight="700">N ↑</text>
+      <polyline points="${poly}" fill="none" stroke="#E0653A" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" opacity="0.9"/>
+      <circle cx="${tx(s)}" cy="${ty(s)}" r="6" fill="#10b981" stroke="#fff" stroke-width="1.5"/>
+      <circle cx="${tx(e)}" cy="${ty(e)}" r="6" fill="#ef4444" stroke="#fff" stroke-width="1.5"/>
+      <text x="${tx(s)}" y="${Number(ty(s)) + 18}" text-anchor="middle" font-size="10" fill="#047857">起</text>
+      <text x="${tx(e)}" y="${Number(ty(e)) + 18}" text-anchor="middle" font-size="10" fill="#b91c1c">终</text>
+    </svg>`;
+  }
+  function runUpdateLive() {
+    if (activeModal !== 'run') return;
+    const setText = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+    setText('run-time', runFmtTime(runTracker.elapsedSec));
+    setText('run-dist', (runTracker.distanceM / 1000).toFixed(2));
+    setText('run-pace', runFmtPace(runCalcPace()));
+    setText('run-curpace', runFmtPace(runCurrentPace()));
+    const mapEl = document.getElementById('run-map');
+    if (mapEl) mapEl.innerHTML = routeMapSvg(runTracker.points);
+  }
+  function stopRunTimers() {
+    if (runTracker.timer) { clearInterval(runTracker.timer); runTracker.timer = null; }
+    if (runTracker.watchId != null && navigator.geolocation) {
+      navigator.geolocation.clearWatch(runTracker.watchId);
+      runTracker.watchId = null;
+    }
+  }
+  function runAddPoint(lat, lng) {
+    const pts = runTracker.points;
+    if (pts.length) {
+      const prev = pts[pts.length - 1];
+      const d = D.haversineMeters(prev.lat, prev.lng, lat, lng);
+      if (d < 1.2) return; // 过滤定位抖动
+      runTracker.distanceM += d;
+    }
+    pts.push({ lat, lng, t: Date.now() });
+    runUpdateLive();
+  }
+  function startRun(simulated) {
+    stopRunTimers();
+    runTracker.active = true;
+    runTracker.paused = false;
+    runTracker.simulated = !!simulated;
+    runTracker.points = [];
+    runTracker.distanceM = 0;
+    runTracker.elapsedSec = 0;
+    runTracker.theta = 0;
+    runTracker.viewRunId = null;
+    // 模拟路线：围绕固定点的椭圆环线（约 1 km 一圈）
+    const simCenter = { lat: 30.2590, lng: 120.1300, rLat: 0.0014, rLng: 0.0016 };
+    const pushSimPoint = () => {
+      runTracker.theta += 3.0 / 155; // 每秒约 3 米（配速约 5'33"/km）
+      const th = runTracker.theta;
+      const lat = simCenter.lat + simCenter.rLat * Math.sin(th) + 0.00007 * Math.sin(th * 3);
+      const lng = simCenter.lng + simCenter.rLng * Math.cos(th) + 0.00009 * Math.cos(th * 2);
+      runAddPoint(lat, lng);
+    };
+    if (simulated) pushSimPoint();
+    if (!simulated) {
+      if (!navigator.geolocation) {
+        toast('当前浏览器不支持定位，可用「模拟跑步」体验');
+      } else {
+        runTracker.watchId = navigator.geolocation.watchPosition(
+          (pos) => {
+            if (!runTracker.active || runTracker.paused) return;
+            runAddPoint(pos.coords.latitude, pos.coords.longitude);
+          },
+          (err) => { toast('定位失败：' + (err.message || '请允许定位权限')); },
+          { enableHighAccuracy: true, maximumAge: 1000, timeout: 12000 }
+        );
+      }
+    }
+    runTracker.timer = setInterval(() => {
+      if (!runTracker.active || runTracker.paused) return;
+      runTracker.elapsedSec += 1;
+      if (runTracker.simulated) pushSimPoint();
+      runUpdateLive();
+    }, 1000);
+    renderModalContent();
+    toast(simulated ? '模拟跑步开始（演示）' : '开始跑步，正在定位…');
+  }
+  function toggleRunPause() {
+    if (!runTracker.active) return;
+    runTracker.paused = !runTracker.paused;
+    renderModalContent();
+    toast(runTracker.paused ? '已暂停' : '继续跑步');
+  }
+  function finishRun() {
+    if (!runTracker.active) return;
+    runTracker.active = false;
+    stopRunTimers();
+    const distM = Math.round(runTracker.distanceM);
+    const dur = Math.round(runTracker.elapsedSec);
+    if (distM < 5 && runTracker.points.length < 2) {
+      toast('距离太短，本次不保存');
+      renderModalContent();
+      return;
+    }
+    const pace = distM > 0 ? dur / (distM / 1000) : 0;
+    const record = {
+      id: 'run_' + Date.now(),
+      date: D.todayKey(),
+      startTs: runTracker.points[0] ? runTracker.points[0].t : Date.now() - dur * 1000,
+      durationSec: dur,
+      distanceM: distM,
+      paceSecPerKm: Math.round(pace),
+      points: runTracker.points.slice(-400),
+    };
+    state.sports = state.sports || { prefs: {}, logs: {}, runs: [] };
+    state.sports.runs = state.sports.runs || [];
+    state.sports.runs.unshift(record);
+    state.sports.runs = state.sports.runs.slice(0, 20);
+    const today = D.todayKey();
+    state.sports.logs = state.sports.logs || {};
+    state.sports.logs[today] = {
+      activity: `跑步 ${(distM / 1000).toFixed(2)} km`,
+      minutes: Math.max(1, Math.round(dur / 60)),
+      note: `配速 ${runFmtPace(pace)}/km`,
+    };
+    runTracker.viewRunId = record.id;
+    commit();
+    if (activeModal === 'run') renderModalContent();
+    toast(`已保存跑步记录：${(distM / 1000).toFixed(2)} km · 配速 ${runFmtPace(pace)}/km`);
+  }
+
   function openModal(type) {
     activeModal = type;
     document.body.classList.add('modal-open');
@@ -2115,6 +2303,14 @@
           <div class="pill-row">${rec.list.slice(1).map(s => `<span class="soft-tag">${esc(s.name)} · ${s.min}分</span>`).join('')}</div>
         </div>
 
+        <div class="detail-section">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+            <h4 style="margin:0;">🏃 跑步监测</h4>
+            <button type="button" class="mini-chip-btn primary" data-action="open-run">进入跑步监测</button>
+          </div>
+          <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.6;">记录配速、时间、里程，并生成跑步路线图${(state.sports.runs || []).length ? ` · 已有 ${state.sports.runs.length} 次记录` : ''}${runTracker.active ? ' · 当前正在跑步中' : ''}</div>
+        </div>
+
         <form id="sport-log-form" class="detail-section">
           <h4>记录今天做的运动</h4>
           <div class="form-grid">
@@ -2124,6 +2320,69 @@
           <input class="glass-input" name="note" value="${esc(sLog?.note || '')}" placeholder="感受备注（可选）" style="margin-top:8px;" />
           <button type="submit" class="glass-btn accent" style="margin-top:10px;">记录运动</button>
         </form>
+      `;
+      return;
+    }
+
+    if (activeModal === 'run') {
+      state.sports = state.sports || { prefs: {}, logs: {}, runs: [] };
+      state.sports.runs = state.sports.runs || [];
+      const runs = state.sports.runs;
+      let viewing = null;
+      if (!runTracker.active) {
+        if (runTracker.viewRunId) viewing = runs.find(r => r.id === runTracker.viewRunId) || null;
+        if (!viewing && runs.length) viewing = runs[0];
+      }
+      const displayTime = runTracker.active ? runTracker.elapsedSec : (viewing ? viewing.durationSec : 0);
+      const displayDist = runTracker.active ? runTracker.distanceM : (viewing ? viewing.distanceM : 0);
+      const displayPace = runTracker.active ? runCalcPace() : (viewing ? viewing.paceSecPerKm : 0);
+      const curPace = runTracker.active ? runCurrentPace() : 0;
+      const shownPoints = runTracker.active ? runTracker.points : (viewing ? viewing.points : []);
+      const statusText = runTracker.active
+        ? (runTracker.paused ? '已暂停' : (runTracker.simulated ? '模拟跑步中' : '跑步中'))
+        : (viewing ? '最近一次记录' : '准备开始');
+      titleWrap.innerHTML = `${iconChipHtml('sport', '#E0653A')}<div><div style="font-size:16px;font-weight:750;">跑步监测</div><div style="font-size:12px;color:var(--text-secondary);">配速 · 时间 · 里程 · 路线图</div></div>`;
+      body.innerHTML = `
+        <div class="detail-section" style="text-align:center;">
+          <span class="soft-tag" style="display:inline-block;margin-bottom:10px;">${statusText}</span>
+          <div class="run-stats">
+            <div class="run-stat"><span class="run-stat-label">用时</span><strong id="run-time">${runFmtTime(displayTime)}</strong></div>
+            <div class="run-stat"><span class="run-stat-label">里程 (km)</span><strong id="run-dist">${(displayDist / 1000).toFixed(2)}</strong></div>
+            <div class="run-stat"><span class="run-stat-label">平均配速</span><strong id="run-pace">${runFmtPace(displayPace)}</strong><span class="run-stat-unit">/km</span></div>
+            <div class="run-stat"><span class="run-stat-label">当前配速</span><strong id="run-curpace">${runFmtPace(curPace)}</strong><span class="run-stat-unit">/km</span></div>
+          </div>
+          <div class="pill-row" style="justify-content:center;margin-top:14px;">
+            ${runTracker.active ? `
+              <button type="button" class="glass-btn accent" data-action="run-pause">${runTracker.paused ? '▶ 继续' : '⏸ 暂停'}</button>
+              <button type="button" class="glass-btn done-pill" data-action="run-finish">结束并保存</button>
+            ` : `
+              <button type="button" class="glass-btn accent" data-action="run-start">开始跑步 (GPS)</button>
+              <button type="button" class="glass-btn" data-action="run-sim">模拟跑步（演示）</button>
+            `}
+          </div>
+          <div style="font-size:11.5px;color:var(--text-tertiary);margin-top:10px;">
+            ${runTracker.active
+              ? (runTracker.simulated ? '演示模式：用模拟轨迹演示配速 / 里程 / 路线图' : '正在用定位记录轨迹，请保持页面在前台并允许定位权限')
+              : '真实跑步会调用手机定位记录轨迹；无定位时可点「模拟跑步」体验'}
+          </div>
+        </div>
+
+        <div class="detail-section">
+          <h4>跑步路线图${runTracker.active ? '（实时）' : ''}</h4>
+          <div id="run-map">${routeMapSvg(shownPoints)}</div>
+        </div>
+
+        ${runs.length ? `
+          <div class="detail-section">
+            <h4>历史跑步记录 (${runs.length})</h4>
+            ${runs.slice(0, 8).map(r => `
+              <div class="dish-item clickable" data-view-run="${r.id}" style="cursor:pointer;margin-bottom:5px;">
+                <span>${esc(r.date)}</span>
+                <span>${(r.distanceM / 1000).toFixed(2)} km · ${runFmtTime(r.durationSec)} · ${runFmtPace(r.paceSecPerKm)}/km</span>
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
       `;
       return;
     }
@@ -2685,6 +2944,13 @@
         return;
       }
 
+      const viewRun = e.target.closest('[data-view-run]');
+      if (viewRun) {
+        runTracker.viewRunId = viewRun.dataset.viewRun;
+        renderModalContent();
+        return;
+      }
+
       const quickEnt = e.target.closest('[data-quick-ent]');
       if (quickEnt) {
         state.entertainment.logs[today] = { activity: quickEnt.dataset.quickEnt, note: '轻松愉快' };
@@ -2811,6 +3077,11 @@
           commit(); renderModalContent();
           toast('已按你的输入更新方案 ✅');
         }
+        if (act === 'open-run') openModal('run');
+        if (act === 'run-start') startRun(false);
+        if (act === 'run-sim') startRun(true);
+        if (act === 'run-pause') toggleRunPause();
+        if (act === 'run-finish') finishRun();
         if (act === 'open-poster') openModal('daily-poster');
         if (act === 'save-poster') {
           const cvs = $('#daily-poster-canvas');
