@@ -1511,6 +1511,7 @@
             <label class="field-label">口味</label>
             <button type="button" class="filter-pill ${prefs.sweetTooth ? 'active' : ''}" data-meal-sweet>${prefs.sweetTooth ? '🍬 偏甜口' : '甜口：关'}</button>
           </div>
+          <button type="button" class="glass-btn accent apply-btn" data-action="apply-prefs">确定 · 按输入生成方案</button>
         </div>
 
         <div class="detail-section">
@@ -1601,6 +1602,7 @@
             <label class="field-label">你的具体想法 / 目标（随便写）</label>
             <input class="glass-input" id="fit-note" value="${esc(prefs.note || '')}" placeholder="如：想减肚子、想练出马甲线…" />
           </div>
+          <button type="button" class="glass-btn accent apply-btn" data-action="apply-prefs">确定 · 按输入生成方案</button>
         </div>
 
         <div class="detail-section">
@@ -1918,6 +1920,7 @@
             <label class="field-label">场合 / 其他要求（随便写）</label>
             <input class="glass-input" id="wardrobe-note" value="${esc(state.wardrobe.prefs.note || '')}" placeholder="如：今天有面试、想显瘦一点…" />
           </div>
+          <button type="button" class="glass-btn accent apply-btn" data-action="apply-prefs">确定 · 按输入生成方案</button>
         </div>
         <div class="detail-section">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
@@ -2040,6 +2043,7 @@
             <label class="field-label">你的具体想法 / 目标（随便写，如：想暴汗减肥、想在家轻松动一动）</label>
             <input class="glass-input" id="sport-note" value="${esc(sp.note || '')}" placeholder="自由输入你的需求…" />
           </div>
+          <button type="button" class="glass-btn accent apply-btn" data-action="apply-prefs">确定 · 按输入生成方案</button>
         </div>
 
         <div class="detail-section">
@@ -2083,6 +2087,7 @@
             <label class="field-label">具体想做的事（随便写）</label>
             <input class="glass-input" id="ent-note" value="${esc(ep.note || '')}" placeholder="如：想看电影、想出门走走…" />
           </div>
+          <button type="button" class="glass-btn accent apply-btn" data-action="apply-prefs">确定 · 按输入生成方案</button>
         </div>
 
         <div class="detail-section">
@@ -2699,6 +2704,37 @@
           state.theme = next.key;
           applyTheme(); commit();
           toast(`已切换「${next.label} · ${next.desc}」主题`);
+        }
+        if (act === 'apply-prefs') {
+          const g = (id) => { const el = document.getElementById(id); return el ? el.value : null; };
+          const clamp = (v, lo, hi, d) => { const n = Number(v); return (v == null || v === '' || Number.isNaN(n)) ? d : Math.max(lo, Math.min(hi, n)); };
+          if (activeModal === 'meals') {
+            state.meals.prefs = state.meals.prefs || {};
+            const p = g('meal-people'); if (p != null) state.meals.prefs.people = clamp(p, 1, 10, 1);
+            const m = g('meal-minutes'); if (m != null) state.meals.prefs.minutes = clamp(m, 5, 120, 30);
+            const ing = g('meal-ingredients'); if (ing != null) state.meals.prefs.ingredients = ing;
+          }
+          if (activeModal === 'fitness') {
+            state.fitness.prefs = state.fitness.prefs || {};
+            const m = g('fit-minutes'); if (m != null) state.fitness.prefs.minutes = clamp(m, 5, 120, 15);
+            const n = g('fit-note'); if (n != null) state.fitness.prefs.note = n;
+          }
+          if (activeModal === 'wardrobe') {
+            state.wardrobe.prefs = state.wardrobe.prefs || {};
+            const n = g('wardrobe-note'); if (n != null) state.wardrobe.prefs.note = n;
+          }
+          if (activeModal === 'entertainment') {
+            state.entertainment.prefs = state.entertainment.prefs || {};
+            const m = g('ent-minutes'); if (m != null) state.entertainment.prefs.minutes = clamp(m, 5, 240, 30);
+            const n = g('ent-note'); if (n != null) state.entertainment.prefs.note = n;
+          }
+          if (activeModal === 'sports') {
+            state.sports.prefs = state.sports.prefs || {};
+            const m = g('sport-minutes'); if (m != null) state.sports.prefs.minutes = clamp(m, 5, 240, 30);
+            const n = g('sport-note'); if (n != null) state.sports.prefs.note = n;
+          }
+          commit(); renderModalContent();
+          toast('已按你的输入更新方案 ✅');
         }
         if (act === 'open-poster') openModal('daily-poster');
         if (act === 'save-poster') {

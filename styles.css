@@ -834,6 +834,13 @@ body[data-theme="dark"] .glass-card::before {
   gap: 6px;
 }
 
+/* 确定生成方案的按钮 */
+.apply-btn {
+  width: 100%;
+  margin-top: 12px;
+  justify-content: center;
+}
+
 /* 视觉主题色卡选择器 */
 .theme-swatches {
   display: flex;
