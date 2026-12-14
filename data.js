@@ -2135,6 +2135,10 @@
     { key: 'forest', label: '森野', color: '#10b981', desc: '松绿自然' },
     { key: 'ocean', label: '海盐', color: '#3b82f6', desc: '蓝调清爽' },
     { key: 'rose', label: '樱花', color: '#ec4899', desc: '粉紫梦幻' },
+    { key: 'arctic', label: '极地', color: '#4a6fa5', desc: '冰蓝清透' },
+    { key: 'golden', label: '黄昏', color: '#e0a000', desc: '暖金琥珀' },
+    { key: 'botanical', label: '植物园', color: '#4a7c59', desc: '草木自然' },
+    { key: 'galaxy', label: '星夜', color: '#a490c2', desc: '午夜星河' },
   ];
 
   function resolveTheme(state) {
