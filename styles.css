@@ -2133,8 +2133,8 @@ body[data-theme="dark"] .glass-switch {
 
 .pet-orb-wrap {
   position: relative;
-  width: 74px;
-  height: 74px;
+  width: 90px;
+  height: 90px;
   display: grid;
   place-items: center;
   cursor: grab;
@@ -2152,25 +2152,10 @@ body[data-theme="dark"] .glass-switch {
   50% { transform: translateY(-7px); }
 }
 
-.pet-aura {
-  position: absolute;
-  inset: -6px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(107, 87, 214, 0.34), rgba(14, 116, 144, 0.16) 55%, transparent 72%);
-  filter: blur(8px);
-  animation: petPulse 2.8s ease-in-out infinite;
-  pointer-events: none;
-}
-
-@keyframes petPulse {
-  0%, 100% { transform: scale(0.95); opacity: 0.72; }
-  50% { transform: scale(1.08); opacity: 1; }
-}
-
 .pet-body {
   position: relative;
-  width: 78px;
-  height: 78px;
+  width: 90px;
+  height: 90px;
   display: flex;
   align-items: center;
   justify-content: center;

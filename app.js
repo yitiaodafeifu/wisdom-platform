@@ -3427,7 +3427,7 @@
     const p = state.pet || { xRatio: 0.92, yRatio: 0.76 };
     const vw = window.innerWidth || 1280;
     const vh = window.innerHeight || 800;
-    const size = p.hidden ? 48 : 78;
+    const size = p.hidden ? 48 : 90;
     const x = Math.max(12, Math.min(vw - size - 12, p.xRatio * vw));
     const y = Math.max(70, Math.min(vh - size - 88, p.yRatio * vh));
     return { x, y, onRight: x > vw / 2 };
@@ -3550,7 +3550,6 @@
         ` : ''}
 
         <div class="pet-orb-wrap" id="pet-drag-handle" title="点我摸摸头，可拖拽停靠，也可拖入待办文字">
-          <div class="pet-aura"></div>
           ${evolved ? '<div class="pet-halo-ring"></div>' : ''}
           <div class="pet-body ${petUi.mood === 'happy' ? 'happy' : ''} ${evolved ? 'evolved' : ''}" id="pet-body">
             ${petSvg(p.appearance || 'blob', eyeCls, petUi.mood)}
