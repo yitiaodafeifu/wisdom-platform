@@ -43,6 +43,27 @@
     return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   }
 
+  /* ---------- 统一自由输入匹配器（所有模块共用） ----------
+     用法：matchLibraryNote(用户输入, 数据库数组)，每条数据用 name + keys 提供名称/同义词。
+     返回按关键词长度降序匹配到的条目，用户输入只要包含其中任意一个词就能命中。
+     各模块的数据只负责「样本足够多、关键词够全」，匹配逻辑统一在这里。 */
+  function matchLibraryNote(note, entries) {
+    const t = String(note || '').trim().toLowerCase();
+    if (!t || !Array.isArray(entries)) return [];
+    const hits = [];
+    entries.forEach(entry => {
+      const keys = [entry.name, ...(entry.keys || [])].filter(Boolean);
+      let best = 0;
+      keys.forEach(k => {
+        const kk = String(k).toLowerCase();
+        if (kk.length >= 2 && t.includes(kk) && kk.length > best) best = kk.length;
+      });
+      if (best > 0) hits.push({ entry, len: best });
+    });
+    hits.sort((a, b) => b.len - a.len);
+    return hits.map(h => h.entry);
+  }
+
   /* ---------- 12 个内置模块注册表 ---------- */
   const MODULE_REGISTRY = [
     { id: 'weather', name: '天气', group: 'daily', color: '#5C93B8', span: 'span-6', icon: 'sun' },
@@ -156,7 +177,7 @@
   /* ---------- 休闲娱乐推荐 ---------- */
   const LEISURE_PICKS = [
     { name: '散步听一段播客', minutes: 25, mood: '放空 · 户外微风', keys: ['播客', '散步', '走走', '户外', '透透气'] },
-    { name: '看一集高分短纪录片', minutes: 35, mood: '充电 · 不刷碎片信息', keys: ['纪录片', '看片', '电影', '视频'] },
+    { name: '看一集高分短纪录片', minutes: 35, mood: '充电 · 不刷碎片信息', keys: ['纪录片', '看片', '视频'] },
     { name: '泡杯热茶读 20 页纸质书', minutes: 30, mood: '安静 · 助眠', keys: ['读书', '看书', '阅读', '纸质书', '热茶'] },
     { name: '整理手机相册删 30 张废片', minutes: 15, mood: '清爽 · 轻成就感', keys: ['相册', '整理', '清理', '删照片'] },
     { name: '玩一会儿喜欢的游戏', minutes: 30, mood: '快乐 · 沉浸', keys: ['游戏', '打游戏', '开黑', '手游'] },
@@ -168,6 +189,17 @@
     { name: '躺下休息 / 小睡一会儿', minutes: 20, mood: '恢复 · 充电', keys: ['睡觉', '午睡', '小睡', '眯一会', '躺一会', '休息'] },
     { name: '收拾房间 / 做点家务', minutes: 20, mood: '清爽 · 轻成就感', keys: ['打扫', '房间', '家务', '收纳'] },
     { name: '出门随手拍几张照片', minutes: 20, mood: '发现 · 放松', keys: ['拍照', '摄影', '拍照片'] },
+    { name: '看一部喜欢的电影', minutes: 90, mood: '沉浸 · 放松', keys: ['看电影', '电影', '影院'] },
+    { name: '泡个热水澡 / 泡泡脚', minutes: 25, mood: '舒缓 · 助眠', keys: ['泡澡', '泡脚', '热水澡', '洗澡'] },
+    { name: '撸撸猫 / 陪陪宠物', minutes: 15, mood: '治愈 · 放松', keys: ['撸猫', '撸狗', '宠物', '猫', '狗'] },
+    { name: '做点烘焙 / 下厨', minutes: 45, mood: '专注 · 成就感', keys: ['烘焙', '做饭', '做菜', '蛋糕', '甜点'] },
+    { name: '学点新东西（网课/教程）', minutes: 30, mood: '充电 · 成长', keys: ['网课', '学习', '教程', '技能'] },
+    { name: '写写日记 / 复盘今天', minutes: 15, mood: '安静 · 整理思绪', keys: ['日记', '复盘', '记录今天'] },
+    { name: '逛展 / 逛博物馆', minutes: 60, mood: '发现 · 充电', keys: ['展览', '博物馆', '美术馆', '逛展'] },
+    { name: '露营 / 野餐', minutes: 120, mood: '户外 · 放空', keys: ['露营', '野餐'] },
+    { name: '听段相声 / 看搞笑视频', minutes: 20, mood: '快乐 · 解压', keys: ['相声', '搞笑', '喜剧', '段子'] },
+    { name: '玩会儿桌游 / 棋牌', minutes: 45, mood: '快乐 · 社交', keys: ['桌游', '棋牌', '麻将', '扑克', '象棋'] },
+    { name: '看看漫画 / 动漫', minutes: 30, mood: '放松 · 沉浸', keys: ['漫画', '动漫', '番剧'] },
   ];
 
   /* ---------- 小智本地常识库（移植自 life_kb.dart） ---------- */
@@ -563,12 +595,28 @@
     { name: '冬瓜汤', ing: ['冬瓜'], min: 15 },
     { name: '肉末冬瓜', ing: ['冬瓜', '肉末'], min: 20 },
     { name: '清炒冬瓜', ing: ['冬瓜', '蒜'], min: 10 },
+    { name: '青椒炒蛋', ing: ['青椒', '鸡蛋'], min: 10 },
+    { name: '洋葱炒蛋', ing: ['洋葱', '鸡蛋'], min: 10 },
+    { name: '番茄炒菜花', ing: ['西红柿', '菜花'], min: 15 },
+    { name: '干煸豆角', ing: ['豆角'], min: 15 },
+    { name: '鱼香肉丝', ing: ['猪肉', '胡萝卜', '青椒'], min: 20 },
+    { name: '回锅肉', ing: ['猪肉', '青椒'], min: 20 },
+    { name: '糖醋排骨', ing: ['排骨'], min: 35 },
+    { name: '蒸蛋羹', ing: ['鸡蛋'], min: 12 },
+    { name: '蒜薹炒肉', ing: ['蒜薹', '猪肉'], min: 15 },
+    { name: '豆角焖面', ing: ['豆角', '面条'], min: 25 },
+    { name: '葱油拌面', ing: ['面条', '葱'], min: 10 },
+    { name: '牛奶燕麦粥', ing: ['牛奶', '燕麦'], min: 8 },
+    { name: '鸡蛋三明治', ing: ['面包', '鸡蛋', '生菜'], min: 8 },
+    { name: '菠菜蛋花汤', ing: ['菠菜', '鸡蛋'], min: 10 },
+    { name: '清炒豆芽', ing: ['豆芽'], min: 8 },
+    { name: '凉拌木耳', ing: ['木耳', '蒜'], min: 10 },
   ];
 
   const ING_ALIASES = {
-    '西红柿': '番茄', '洋芋': '土豆', '马铃薯': '土豆',
+    '西红柿': '番茄', '洋芋': '土豆', '马铃薯': '土豆', '花菜': '菜花',
     '肉丝': '猪肉', '肉末': '猪肉', '肉片': '猪肉', '瘦肉': '猪肉', '五花肉': '猪肉',
-    '鸡胸': '鸡胸肉', '蛋': '鸡蛋',
+    '鸡胸': '鸡胸肉', '鸡胸脯': '鸡胸肉', '蛋': '鸡蛋', '土鸡蛋': '鸡蛋',
   };
   function normalizeIng(s) {
     const t = String(s || '').trim();
@@ -581,7 +629,7 @@
     const haveSet = new Set(raw.map(normalizeIng));
     const results = [];
     for (const d of DISH_DATABASE) {
-      const matched = d.ing.filter(i => haveSet.has(normalizeIng(i)) || raw.some(h => i.includes(h) || h.includes(i)));
+      const matched = d.ing.filter(i => haveSet.has(normalizeIng(i)));
       if (!matched.length) continue;
       const missing = d.ing.filter(i => !matched.includes(i));
       const ratio = matched.length / d.ing.length;
@@ -700,6 +748,48 @@
     band_row: 'band', inverted_row: 'table', wall_sit: 'wall',
     box_squat: 'chair', bench_dip: 'chair',
   };
+  // 自由输入里点名某个动作时的别名映射（统一走 matchLibraryNote）
+  const FITNESS_EXERCISE_ALIASES = {
+    '俯卧撑': ['knee_pushup', 'pushup', 'wall_pushup', 'close_pushup', 'tricep_pushup'],
+    '深蹲': ['squat', 'box_squat', 'wall_sit'],
+    '平板支撑': ['plank', 'side_plank'],
+    '平板': ['plank', 'side_plank'],
+    '卷腹': ['crunch'],
+    '仰卧起坐': ['crunch'],
+    '死虫': ['dead_bug'],
+    '臀桥': ['glute_bridge'],
+    '弓步': ['reverse_lunge'],
+    '提踵': ['calf_raise'],
+    '划船': ['db_row', 'band_row', 'towel_row'],
+    '引体向上': ['superman', 'ytw'],
+    '推举': ['db_press', 'lateral_raise'],
+    '弯举': ['curl'],
+    '臂屈伸': ['bench_dip', 'tricep_pushup'],
+    '鸟狗': ['bird_dog'],
+    '猫牛': ['cat_cow'],
+    '婴儿式': ['child_pose'],
+    '开合跳': ['jumping_jack'],
+    '登山跑': ['mountain_climber'],
+    '腹式呼吸': ['breathing'],
+    '侧平板': ['side_plank'],
+    '靠墙静蹲': ['wall_sit'],
+    '靠墙天使': ['wall_angel'],
+    '手臂绕环': ['arm_circles'],
+  };
+  function findFitnessExercisesFromNote(note) {
+    const t = String(note || '').trim().toLowerCase();
+    if (!t) return [];
+    const ids = new Set();
+    // 直接包含动作名
+    FITNESS_LIBRARY.forEach(ex => {
+      if (t.includes(ex.name.toLowerCase())) ids.add(ex.id);
+    });
+    // 别名
+    Object.keys(FITNESS_EXERCISE_ALIASES).forEach(k => {
+      if (t.includes(k.toLowerCase())) FITNESS_EXERCISE_ALIASES[k].forEach(id => ids.add(id));
+    });
+    return FITNESS_LIBRARY.filter(ex => ids.has(ex.id));
+  }
 
   const GENDER_OPTIONS = [
     { key: 'female', label: '女' },
@@ -787,6 +877,20 @@
         if (!exercises.includes(ex)) exercises.push(ex);
       }
     }
+    // 用户点名了具体动作（如「平板支撑」「俯卧撑」）→ 直接把对应动作排到最前面
+    const directEx = findFitnessExercisesFromNote(note).filter(ex => {
+      if (quiet && NOISY_EXERCISES[ex.id]) return false;
+      const need = EQUIPMENT_NEEDS[ex.id];
+      if (need && need !== equipment) return false;
+      return true;
+    });
+    if (directEx.length) {
+      const rest = exercises.filter(e => !directEx.includes(e));
+      exercises.length = 0;
+      directEx.forEach(e => exercises.push(e));
+      rest.forEach(e => { if (!exercises.includes(e) && exercises.length < Math.max(count, directEx.length)) exercises.push(e); });
+      reasons.push('按你说的「' + note + '」→ 优先安排：' + directEx.map(e => e.name).join('、'));
+    }
 
     if (equipment === 'none') reasons.push('无器械 → 只选徒手动作');
     else reasons.push('有' + (FITNESS_EQUIPMENTS.find(e => e.key === equipment) || {}).label + ' → 含器械动作');
@@ -858,15 +962,7 @@
     return { pick, reasons };
   }
   function findLeisureFromNote(note) {
-    const t = String(note || '').trim().toLowerCase();
-    if (!t) return null;
-    const all = [];
-    LEISURE_PICKS.forEach(s => {
-      [s.name, ...(s.keys || [])].forEach(k => { if (k && k.length >= 2) all.push({ k: String(k).toLowerCase(), s }); });
-    });
-    all.sort((a, b) => b.k.length - a.k.length);
-    for (const item of all) { if (t.includes(item.k)) return item.s; }
-    return null;
+    return matchLibraryNote(note, LEISURE_PICKS)[0] || null;
   }
 
   /* ---------- 运动偏好与推荐 ---------- */
@@ -899,6 +995,16 @@
     { id: 'hiking', name: '爬山/徒步', type: '有氧', kcal: 9, outdoor: true, min: 90, tips: '带够水，量力而行', keys: ['爬山', '徒步', '登山', '远足'] },
     { id: 'skateboard', name: '滑板', type: '有氧', kcal: 6, outdoor: true, min: 30, tips: '佩戴护具，选平整场地', keys: ['滑板', '长板'] },
     { id: 'roller', name: '轮滑', type: '有氧', kcal: 6, outdoor: true, min: 30, tips: '戴好头盔护膝，先练刹车', keys: ['轮滑', '溜冰', '滑轮'] },
+    { id: 'bowling', name: '保龄球', type: '球类', kcal: 4, outdoor: false, min: 45, tips: '先热身手腕，出手保持平稳', keys: ['保龄球'] },
+    { id: 'billiards', name: '台球', type: '球类', kcal: 3, outdoor: false, min: 45, tips: '架杆要稳，出杆匀速', keys: ['台球', '桌球'] },
+    { id: 'taekwondo', name: '跆拳道', type: '力量', kcal: 9, outdoor: false, min: 45, tips: '充分热身，动作循序渐进攻', keys: ['跆拳道', '空手道', '柔道'] },
+    { id: 'martial_arts', name: '武术', type: '力量', kcal: 6, outdoor: false, min: 30, tips: '马步站稳，动作舒展到位', keys: ['武术', '功夫', '咏春', '少林'] },
+    { id: 'trampoline', name: '蹦床', type: '有氧', kcal: 9, outdoor: false, min: 20, tips: '小幅度起跳，落地屈膝缓冲', keys: ['蹦床'] },
+    { id: 'archery', name: '射箭', type: '力量', kcal: 4, outdoor: false, min: 45, tips: '站姿放松，拉弓时背肌发力', keys: ['射箭', '弓箭'] },
+    { id: 'baseball', name: '棒球/垒球', type: '球类', kcal: 7, outdoor: true, min: 60, tips: '投掷前活动肩肘，注意戴手套', keys: ['棒球', '垒球'] },
+    { id: 'paddling', name: '皮划艇 / 桨板', type: '有氧', kcal: 8, outdoor: true, min: 60, tips: '穿好救生衣，核心发力划桨', keys: ['皮划艇', '桨板', '划艇'] },
+    { id: 'shuttlecock', name: '踢毽子', type: '有氧', kcal: 5, outdoor: true, min: 20, tips: '膝踝放松，脚内侧轻踢', keys: ['毽子', '踢毽子'] },
+    { id: 'golf', name: '高尔夫', type: '球类', kcal: 5, outdoor: true, min: 90, tips: '转体发力，注意肩背热身', keys: ['高尔夫'] },
   ];
   const SPORT_TYPES = [
     { key: '全部', label: '全部' },
@@ -908,21 +1014,9 @@
     { key: '柔韧', label: '柔韧' },
   ];
 
-  // 从用户自由输入里识别具体运动项目（长关键词优先）
+  // 从用户自由输入里识别具体运动项目（统一匹配器）
   function findSportFromNote(note) {
-    const t = String(note || '').trim().toLowerCase();
-    if (!t) return null;
-    const all = [];
-    SPORT_LIBRARY.forEach(s => {
-      [s.name, ...(s.keys || [])].forEach(k => {
-        if (k && k.length >= 2) all.push({ k: String(k).toLowerCase(), s });
-      });
-    });
-    all.sort((a, b) => b.k.length - a.k.length);
-    for (const item of all) {
-      if (t.includes(item.k)) return item.s;
-    }
-    return null;
+    return matchLibraryNote(note, SPORT_LIBRARY)[0] || null;
   }
   const SPORT_VENUES = [
     { key: '不限', label: '不限' },
