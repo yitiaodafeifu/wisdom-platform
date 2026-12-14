@@ -2768,41 +2768,75 @@
       }
     });
 
-    // 文件恢复备份
-    $('#course-file-input').addEventListener('change', async (e) => {
-      const file = e.target.files?.[0];
-      e.target.value = '';
-      if (!file) return;
-      const text = await file.text();
-      const r = D.parseCourseText(text);
-      const box = $('#course-import-result');
-      const ta = $('#course-import-text');
-      if (ta) ta.value = text;
-      if (r.drafts.length === 0) {
-        if (box) box.innerHTML = '❌ 一条都没读出来' + (r.errors.length ? '：<br/>' + r.errors.slice(0, 5).map(esc).join('<br/>') : '');
-        toast('没有识别出课程');
+    // 文件输入统一走事件委托（course/wardrobe 输入框是动态创建的，启动时不存在）
+    document.addEventListener('change', async (e) => {
+      const t = e.target;
+      if (!t || !t.id) return;
+
+      if (t.id === 'course-file-input') {
+        const file = t.files?.[0];
+        t.value = '';
+        if (!file) return;
+        const text = await file.text();
+        const r = D.parseCourseText(text);
+        const box = $('#course-import-result');
+        const ta = $('#course-import-text');
+        if (ta) ta.value = text;
+        if (r.drafts.length === 0) {
+          if (box) box.innerHTML = '❌ 一条都没读出来' + (r.errors.length ? '：<br/>' + r.errors.slice(0, 5).map(esc).join('<br/>') : '');
+          toast('没有识别出课程');
+          return;
+        }
+        const added = [];
+        for (const d of r.drafts) {
+          const dup = state.work.slots.some(s => s.name === d.name && s.weekday === d.weekday && s.startPeriod === d.startPeriod && s.endPeriod === d.endPeriod);
+          if (!dup) { state.work.slots.push({ id: 'c_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), ...d }); added.push(d); }
+        }
+        commit(); renderModalContent();
+        if (box) box.innerHTML = '✅ 已从文件导入 ' + added.length + ' 条课程';
+        toast('文件导入完成：' + added.length + ' 条');
         return;
       }
-      const added = [];
-      for (const d of r.drafts) {
-        const dup = state.work.slots.some(s => s.name === d.name && s.weekday === d.weekday && s.startPeriod === d.startPeriod && s.endPeriod === d.endPeriod);
-        if (!dup) { state.work.slots.push({ id: 'c_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), ...d }); added.push(d); }
-      }
-      commit(); renderModalContent();
-      if (box) box.innerHTML = '✅ 已从文件导入 ' + added.length + ' 条课程';
-      toast('文件导入完成：' + added.length + ' 条');
-    });
 
-    $('#wardrobe-photo-input').addEventListener('change', async (e) => {
-      const file = e.target.files?.[0];
-      e.target.value = '';
-      if (!file) return;
-      try {
-        wardrobePhoto = await fileToThumb(file, 240);
-        if (activeModal === 'wardrobe') renderModalContent();
-        toast('照片已就绪，填写信息后点「收入衣橱」');
-      } catch (_) {
-        toast('读取图片失败');
+      if (t.id === 'wardrobe-photo-input') {
+        const file = t.files?.[0];
+        t.value = '';
+        if (!file) return;
+        try {
+          wardrobePhoto = await fileToThumb(file, 240);
+          if (activeModal === 'wardrobe') renderModalContent();
+          toast('照片已就绪，填写信息后点「收入衣橱」');
+        } catch (_) {
+          toast('读取图片失败');
+        }
+        return;
+      }
+
+      if (t.id === 'backup-file-input') {
+        const file = t.files?.[0];
+        t.value = '';
+        if (!file) return;
+        const text = await file.text();
+        try {
+          const parsed = JSON.parse(text);
+          let restoredData = null;
+          if (parsed.format === 'wisdom-platform-encrypted-v1') {
+            const pwd = prompt('这是一个加密备份文件，请输入导出时设置的口令：');
+            if (!pwd) return;
+            restoredData = await D.decryptBackup(text, pwd);
+          } else if (parsed.data && parsed.app === 'wisdom_platform') {
+            restoredData = parsed.data;
+          } else {
+            throw new Error('未能识别的备份格式');
+          }
+          if (!confirm('确认从备份恢复吗？这将覆盖当前浏览器中全部本地数据。')) return;
+          state = Object.assign(D.createDemoState(), restoredData);
+          applyTheme();
+          commit();
+          toast('备份恢复成功！');
+        } catch (err) {
+          toast('恢复失败：' + (err.message || '口令错误或文件损坏'));
+        }
       }
     });
 
@@ -2812,33 +2846,6 @@
         renderModalContent();
         const inp = $('#fitness-search-input');
         if (inp) { inp.focus(); const len = inp.value.length; inp.setSelectionRange(len, len); }
-      }
-    });
-
-    $('#backup-file-input').addEventListener('change', async (e) => {
-      const file = e.target.files?.[0];
-      e.target.value = '';
-      if (!file) return;
-      const text = await file.text();
-      try {
-        const parsed = JSON.parse(text);
-        let restoredData = null;
-        if (parsed.format === 'wisdom-platform-encrypted-v1') {
-          const pwd = prompt('这是一个加密备份文件，请输入导出时设置的口令：');
-          if (!pwd) return;
-          restoredData = await D.decryptBackup(text, pwd);
-        } else if (parsed.data && parsed.app === 'wisdom_platform') {
-          restoredData = parsed.data;
-        } else {
-          throw new Error('未能识别的备份格式');
-        }
-        if (!confirm('确认从备份恢复吗？这将覆盖当前浏览器中全部本地数据。')) return;
-        state = Object.assign(D.createDemoState(), restoredData);
-        applyTheme();
-        commit();
-        toast('备份恢复成功！');
-      } catch (err) {
-        toast('恢复失败：' + (err.message || '口令错误或文件损坏'));
       }
     });
   }
