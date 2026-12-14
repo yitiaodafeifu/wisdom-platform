@@ -448,6 +448,13 @@
       if (parsed.sleep && !parsed.sleep.screen) parsed.sleep.screen = { enabled: true, events: [], sessions: [], lastAnalyzedAt: null };
       if (parsed.sleep && !parsed.sleep.logs) parsed.sleep.logs = {};
       if (parsed.sleep && !parsed.sleep.bedTime) parsed.sleep.bedTime = '23:15';
+      // 迁移：新版本新增的内置模块（如「运动」）补进旧存档的模块列表与开关
+      if (parsed.moduleOrder && Array.isArray(parsed.moduleOrder)) {
+        MODULE_REGISTRY.forEach(m => { if (!parsed.moduleOrder.includes(m.id)) parsed.moduleOrder.push(m.id); });
+      }
+      if (parsed.enabledModules && typeof parsed.enabledModules === 'object') {
+        MODULE_REGISTRY.forEach(m => { if (typeof parsed.enabledModules[m.id] === 'undefined') parsed.enabledModules[m.id] = true; });
+      }
       return Object.assign(createDemoState(), parsed);
     } catch (_) {
       return createDemoState();
