@@ -714,10 +714,35 @@
     }
 
     if (m.id === 'meals') {
-      const plan = D.buildMealRecommendation(state.meals.prefs || {}).plan;
+      const rec = D.buildMealRecommendation(state.meals.prefs || {});
       const log = state.meals.logs[today] || {};
-      const doneCount = [log.breakfast, log.lunch, log.dinner].filter(Boolean).length;
       const flipped = flippedCards.has('meals');
+      if (rec.mode === 'ingredients') {
+        const top = rec.dishes[0];
+        return `
+          <div class="flip-wrap ${m.span} stagger-item" style="${delayStyle}">
+            <article class="glass-card interactive module-card" data-open-modal="meals">
+              <div class="card-header">
+                ${iconChipHtml(m.icon, m.color)}
+                <div class="card-title-group">
+                  <div class="card-title">吃饭 · ${esc(top ? top.name : '按食材推荐')}</div>
+                  <div class="card-subtitle">按你的食材 · ${rec.dishes.length} 道菜可做</div>
+                </div>
+              </div>
+              <div class="dish-list">
+                ${rec.dishes.slice(0, 3).map(d => `
+                  <div class="dish-item">
+                    <span>${esc(d.name)}</span>
+                    <span class="soft-tag">${d.ratio >= 1 ? '✅ 齐料' : '缺 ' + d.missing.join('、')}</span>
+                  </div>
+                `).join('')}
+              </div>
+            </article>
+          </div>
+        `;
+      }
+      const plan = rec.plan;
+      const doneCount = [log.breakfast, log.lunch, log.dinner].filter(Boolean).length;
       return `
         <div class="flip-wrap ${m.span} stagger-item ${flipped ? 'flipped' : ''}" style="${delayStyle}">
           <div class="flip-inner">
@@ -1438,7 +1463,8 @@
       const prefs = state.meals.prefs;
       const rec = D.buildMealRecommendation(prefs);
       const plan = rec.plan;
-      titleWrap.innerHTML = `${iconChipHtml('meal', '#C09358')}<div><div style="font-size:16px;font-weight:750;">吃饭 · 食谱与打卡</div><div style="font-size:12px;color:var(--text-secondary);">${esc(plan.name)}</div></div>`;
+      const mealSub = rec.mode === 'ingredients' ? '按你的食材推荐' : (plan ? plan.name : '食谱推荐');
+      titleWrap.innerHTML = `${iconChipHtml('meal', '#C09358')}<div><div style="font-size:16px;font-weight:750;">吃饭 · 食谱与打卡</div><div style="font-size:12px;color:var(--text-secondary);">${esc(mealSub)}</div></div>`;
       body.innerHTML = `
         <div class="detail-section">
           <h4>你的需求（改完下面推荐实时更新）</h4>
@@ -1469,20 +1495,35 @@
         </div>
 
         <div class="detail-section">
-          <h4>推荐方案：${esc(plan.name)}（${plan.totalCalories} 千卡 · ${esc(plan.tag)}）</h4>
-          <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.7;margin:6px 0 10px;">${rec.reasons.map(r => `<div>· ${esc(r)}</div>`).join('')}</div>
-          <div class="meal-pills">
-            ${[
-              { key: 'breakfast', label: '早餐', item: plan.breakfast },
-              { key: 'lunch', label: '午餐', item: plan.lunch },
-              { key: 'dinner', label: '晚餐', item: plan.dinner },
-            ].map(m => `
-              <button type="button" class="meal-pill ${log[m.key] ? 'checked' : ''}" data-toggle-meal="${m.key}">
-                <div class="meal-pill-top"><span>${m.label} · ${m.item.kcal}kcal</span><span>${log[m.key] ? '✓ 已吃' : '点我打卡'}</span></div>
-                <div class="meal-pill-dish" style="white-space:normal;">${esc(m.item.dish)}</div>
-              </button>
-            `).join('')}
-          </div>
+          ${rec.mode === 'ingredients' ? `
+            <h4>根据你的食材，可以做这些菜</h4>
+            <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.7;margin:6px 0 10px;">${rec.reasons.map(r => `<div>· ${esc(r)}</div>`).join('')}</div>
+            <div class="dish-list">
+              ${rec.dishes.map(d => `
+                <div class="dish-item">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                    <strong style="font-size:13.5px;">${esc(d.name)}</strong>
+                    <span class="soft-tag">${d.min} 分钟 · ${d.ratio >= 1 ? '✅ 食材齐全' : '还缺 ' + d.missing.join('、')}</span>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          ` : `
+            <h4>推荐方案：${esc(plan.name)}（${plan.totalCalories} 千卡 · ${esc(plan.tag)}）</h4>
+            <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.7;margin:6px 0 10px;">${rec.reasons.map(r => `<div>· ${esc(r)}</div>`).join('')}</div>
+            <div class="meal-pills">
+              ${[
+                { key: 'breakfast', label: '早餐', item: plan.breakfast },
+                { key: 'lunch', label: '午餐', item: plan.lunch },
+                { key: 'dinner', label: '晚餐', item: plan.dinner },
+              ].map(m => `
+                <button type="button" class="meal-pill ${log[m.key] ? 'checked' : ''}" data-toggle-meal="${m.key}">
+                  <div class="meal-pill-top"><span>${m.label} · ${m.item.kcal}kcal</span><span>${log[m.key] ? '✓ 已吃' : '点我打卡'}</span></div>
+                  <div class="meal-pill-dish" style="white-space:normal;">${esc(m.item.dish)}</div>
+                </button>
+              `).join('')}
+            </div>
+          `}
         </div>
       `;
       return;
@@ -3392,6 +3433,73 @@
     return { x, y, onRight: x > vw / 2 };
   }
 
+  function petFaceSvg(eyeCls, mood) {
+    const c = '#1a2130';
+    let eyes;
+    if (eyeCls === 'blink') {
+      eyes = `<line x1="28" y1="43" x2="35" y2="43" stroke="${c}" stroke-width="2.6" stroke-linecap="round"/><line x1="49" y1="43" x2="56" y2="43" stroke="${c}" stroke-width="2.6" stroke-linecap="round"/>`;
+    } else if (eyeCls === 'happy-arc') {
+      eyes = `<path d="M27 44 Q31.5 39 36 44" fill="none" stroke="${c}" stroke-width="2.6" stroke-linecap="round"/><path d="M48 44 Q52.5 39 57 44" fill="none" stroke="${c}" stroke-width="2.6" stroke-linecap="round"/>`;
+    } else {
+      eyes = `<circle cx="31.5" cy="43" r="3.6" fill="${c}"/><circle cx="52.5" cy="43" r="3.6" fill="${c}"/><circle cx="32.8" cy="41.8" r="1.2" fill="#fff"/><circle cx="53.8" cy="41.8" r="1.2" fill="#fff"/>`;
+    }
+    const mouth = mood === 'eating'
+      ? `<ellipse cx="42" cy="53" rx="3.6" ry="4.6" fill="${c}"/>`
+      : `<path d="M38 52 Q42 56 46 52" fill="none" stroke="${c}" stroke-width="2.2" stroke-linecap="round"/>`;
+    const blush = `<circle cx="25" cy="49" r="4.4" fill="#f9a8d4" opacity="0.6"/><circle cx="59" cy="49" r="4.4" fill="#f9a8d4" opacity="0.6"/>`;
+    return { eyes, mouth, blush };
+  }
+
+  function petSvg(appearance, eyeCls, mood) {
+    const f = petFaceSvg(eyeCls, mood);
+    const { eyes, mouth, blush } = f;
+    if (appearance === 'dragon') {
+      return `<svg viewBox="0 0 84 84" class="pet-svg" aria-hidden="true">
+        <defs><linearGradient id="pg-d" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#d8e5ef"/></linearGradient></defs>
+        <path d="M66 50 Q75 48 76 38" stroke="#d3e1ec" stroke-width="5" fill="none" stroke-linecap="round"/>
+        <path d="M18 40 Q6 33 11 21 Q19 27 23 34 Z" fill="#c9dcec"/>
+        <path d="M66 40 Q78 33 73 21 Q65 27 61 34 Z" fill="#c9dcec"/>
+        <ellipse cx="42" cy="49" rx="27" ry="25" fill="url(#pg-d)" stroke="#e7eef5" stroke-width="1.5"/>
+        <ellipse cx="42" cy="56" rx="15" ry="11" fill="#f5f9fc"/>
+        <path d="M28 25 L25 11 L34 21 Z" fill="#f6c453"/>
+        <path d="M56 25 L59 11 L50 21 Z" fill="#f6c453"/>
+        <ellipse cx="30" cy="72" rx="7" ry="4.5" fill="#e2ebf3"/>
+        <ellipse cx="54" cy="72" rx="7" ry="4.5" fill="#e2ebf3"/>
+        ${eyes}${mouth}${blush}
+      </svg>`;
+    }
+    if (appearance === 'cat') {
+      return `<svg viewBox="0 0 84 84" class="pet-svg" aria-hidden="true">
+        <defs><linearGradient id="pg-c" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fbc453"/><stop offset="1" stop-color="#f07f2a"/></linearGradient></defs>
+        <path d="M18 30 L14 12 L30 24 Z" fill="#f6a83c"/><path d="M66 30 L70 12 L54 24 Z" fill="#f6a83c"/>
+        <path d="M19 31 L15 15 L27 27 Z" fill="#f9b7c4"/><path d="M65 31 L69 15 L57 27 Z" fill="#f9b7c4"/>
+        <ellipse cx="42" cy="50" rx="26" ry="24" fill="url(#pg-c)"/>
+        <g stroke="#b56a1f" stroke-width="1.3" stroke-linecap="round" opacity="0.8">
+          <line x1="8" y1="46" x2="20" y2="46"/><line x1="8" y1="52" x2="20" y2="54"/><line x1="8" y1="58" x2="20" y2="62"/>
+          <line x1="76" y1="46" x2="64" y2="46"/><line x1="76" y1="52" x2="64" y2="54"/><line x1="76" y1="58" x2="64" y2="62"/>
+        </g>
+        <path d="M42 47 L40.5 50 L44.5 50 Z" fill="#e07a6a"/>
+        ${eyes}${mouth}${blush}
+      </svg>`;
+    }
+    if (appearance === 'dog') {
+      return `<svg viewBox="0 0 84 84" class="pet-svg" aria-hidden="true">
+        <defs><linearGradient id="pg-dg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c99b6a"/><stop offset="1" stop-color="#a1713f"/></linearGradient></defs>
+        <path d="M14 26 Q10 44 18 52 Q22 46 20 26 Z" fill="#8a5c3a"/><path d="M70 26 Q74 44 66 52 Q62 46 64 26 Z" fill="#8a5c3a"/>
+        <ellipse cx="42" cy="50" rx="26" ry="24" fill="url(#pg-dg)"/>
+        <ellipse cx="42" cy="56" rx="16" ry="12" fill="#f3e0c6"/>
+        <circle cx="42" cy="52" r="4" fill="#5b3a22"/>
+        ${eyes}${mouth}${blush}
+      </svg>`;
+    }
+    return `<svg viewBox="0 0 84 84" class="pet-svg" aria-hidden="true">
+      <defs><linearGradient id="pg-b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8b7bff"/><stop offset="0.55" stop-color="#38bdf8"/><stop offset="1" stop-color="#a9efe8"/></linearGradient></defs>
+      <ellipse cx="42" cy="50" rx="27" ry="25" fill="url(#pg-b)"/>
+      <circle cx="30" cy="38" r="8" fill="#ffffff" opacity="0.5"/>
+      ${eyes}${mouth}${blush}
+    </svg>`;
+  }
+
   function renderPet() {
     const root = $('#pet-root');
     if (!root) return;
@@ -3444,17 +3552,9 @@
         <div class="pet-orb-wrap" id="pet-drag-handle" title="点我摸摸头，可拖拽停靠，也可拖入待办文字">
           <div class="pet-aura"></div>
           ${evolved ? '<div class="pet-halo-ring"></div>' : ''}
-          <div class="pet-body ${p.appearance || 'blob'} ${petUi.mood === 'happy' ? 'happy' : ''} ${evolved ? 'evolved' : ''}" id="pet-body">
+          <div class="pet-body ${petUi.mood === 'happy' ? 'happy' : ''} ${evolved ? 'evolved' : ''}" id="pet-body">
+            ${petSvg(p.appearance || 'blob', eyeCls, petUi.mood)}
             <span class="pet-accessory">${accessory}</span>
-            <div class="pet-eyes">
-              <div class="pet-eye ${eyeCls}">${eyeCls ? '' : '<div class="pet-pupil"></div>'}</div>
-              <div class="pet-eye ${eyeCls}">${eyeCls ? '' : '<div class="pet-pupil"></div>'}</div>
-            </div>
-            <div class="pet-blush-row">
-              <span class="pet-blush"></span>
-              <span class="pet-mouth ${petUi.mood === 'eating' ? 'open' : ''}"></span>
-              <span class="pet-blush"></span>
-            </div>
           </div>
           <button type="button" class="pet-action-dot" id="pet-menu-btn" title="更多互动玩法">⋯</button>
         </div>

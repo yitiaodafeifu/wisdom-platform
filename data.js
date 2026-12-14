@@ -474,10 +474,82 @@
     { key: 'cold', label: '感冒' },
   ];
 
+  /* ---------- 家常菜数据库：按食材匹配 ---------- */
+  const DISH_DATABASE = [
+    { name: '西红柿炒鸡蛋', ing: ['西红柿', '鸡蛋'], min: 10 },
+    { name: '西红柿鸡蛋面', ing: ['西红柿', '鸡蛋', '面条'], min: 12 },
+    { name: '番茄蛋汤', ing: ['西红柿', '鸡蛋'], min: 10 },
+    { name: '韭菜炒鸡蛋', ing: ['韭菜', '鸡蛋'], min: 10 },
+    { name: '青椒土豆丝', ing: ['土豆', '青椒'], min: 12 },
+    { name: '酸辣土豆丝', ing: ['土豆', '辣椒'], min: 12 },
+    { name: '土豆泥', ing: ['土豆'], min: 15 },
+    { name: '土豆炖牛肉', ing: ['土豆', '牛肉'], min: 45 },
+    { name: '番茄炖牛腩', ing: ['西红柿', '牛肉'], min: 60 },
+    { name: '清炒西兰花', ing: ['西兰花', '蒜'], min: 8 },
+    { name: '鸡胸肉炒西兰花', ing: ['鸡胸肉', '西兰花'], min: 15 },
+    { name: '蒜蓉油麦菜', ing: ['油麦菜', '蒜'], min: 6 },
+    { name: '醋溜白菜', ing: ['白菜', '蒜'], min: 10 },
+    { name: '炒青菜', ing: ['青菜', '蒜'], min: 6 },
+    { name: '麻婆豆腐', ing: ['豆腐', '肉末'], min: 15 },
+    { name: '番茄炒豆腐', ing: ['西红柿', '豆腐'], min: 12 },
+    { name: '紫菜蛋花汤', ing: ['紫菜', '鸡蛋'], min: 8 },
+    { name: '青椒炒肉', ing: ['青椒', '猪肉'], min: 15 },
+    { name: '胡萝卜炒肉', ing: ['胡萝卜', '猪肉'], min: 12 },
+    { name: '红烧鸡翅', ing: ['鸡翅', '姜'], min: 25 },
+    { name: '可乐鸡翅', ing: ['鸡翅', '可乐'], min: 25 },
+    { name: '清蒸鲈鱼', ing: ['鲈鱼', '姜', '葱'], min: 20 },
+    { name: '白灼虾', ing: ['虾'], min: 10 },
+    { name: '蒜蓉粉丝蒸虾', ing: ['虾', '粉丝', '蒜'], min: 15 },
+    { name: '蛋炒饭', ing: ['米饭', '鸡蛋', '葱'], min: 10 },
+    { name: '煎蛋', ing: ['鸡蛋'], min: 3 },
+    { name: '葱爆牛肉', ing: ['牛肉', '葱'], min: 15 },
+    { name: '宫保鸡丁', ing: ['鸡胸肉', '花生', '辣椒'], min: 20 },
+    { name: '凉拌黄瓜', ing: ['黄瓜', '蒜'], min: 5 },
+    { name: '冬瓜排骨汤', ing: ['冬瓜', '排骨'], min: 30 },
+  ];
+
+  function matchDishes(ingredientText) {
+    const have = String(ingredientText || '').split(/[,，、;；\s]+/).map(s => s.trim()).filter(Boolean);
+    if (!have.length) return [];
+    const results = [];
+    for (const d of DISH_DATABASE) {
+      const matched = d.ing.filter(i => have.some(h => i.includes(h) || h.includes(i)));
+      if (!matched.length) continue;
+      const missing = d.ing.filter(i => !matched.includes(i));
+      const ratio = matched.length / d.ing.length;
+      results.push({ ...d, matched, missing, ratio, score: matched.length * 10 + ratio });
+    }
+    results.sort((a, b) => b.score - a.score);
+    return results;
+  }
+
   function buildMealRecommendation(prefs) {
     const p = prefs || {};
-    let idx = 0;
     const reasons = [];
+    const people = p.people || 1;
+    const minutes = p.minutes || 30;
+    const allergies = p.allergies || [];
+
+    // 1. 先按食材匹配：有食材就推荐能做的菜，不自说自话
+    const matches = matchDishes(p.ingredients);
+    if (matches.length) {
+      const full = matches.filter(m => m.ratio >= 1);
+      const partial = matches.filter(m => m.ratio < 1);
+      const dishes = [...full.slice(0, 3), ...partial.slice(0, 3)].slice(0, 4);
+      const ings = String(p.ingredients || '').split(/[,，、;；\s]+/).filter(Boolean);
+      if (full.length) {
+        reasons.push(`你现有 ${ings.join('、')}，现在就能做：${full.slice(0, 3).map(d => d.name).join('、')}`);
+      } else {
+        reasons.push(`你现有 ${ings.join('、')}，但都还差一点配料`);
+      }
+      if (partial.length) reasons.push(`差一点就能做的：${partial.slice(0, 3).map(d => `${d.name}（还缺${d.missing.join('、')}）`).join('、')}`);
+      if (people > 1) reasons.push(`按 ${people} 人份量准备`);
+      if (allergies.length) reasons.push(`已标记忌口：${allergies.join('、')}（请核对配料）`);
+      return { mode: 'ingredients', dishes, plan: null, reasons, people, minutes, allergies };
+    }
+
+    // 2. 没输入食材 → 按目标/身体状态推荐固定方案
+    let idx = 0;
     const goal = p.goal || 'maintain';
     if (goal === 'fatLoss') { idx = 1; reasons.push('目标减脂 → 低油少盐、高纤维方案'); }
     else if (goal === 'muscle') { idx = 2; reasons.push('目标增肌 → 高蛋白训练餐'); }
@@ -489,22 +561,13 @@
     else if (feel === 'cold') { idx = 3; reasons.push('感冒中 → 选暖胃舒缓、易消化'); }
     else if (feel === 'tired') { reasons.push('今天疲惫 → 优先快手省时做法'); }
 
-    const minutes = p.minutes || 30;
     if (minutes <= 20) reasons.push('每餐只有 ' + minutes + ' 分钟 → 优先快手菜');
-
-    const people = p.people || 1;
     if (people > 1) reasons.push('按 ' + people + ' 人份量准备');
-
-    const ings = String(p.ingredients || '').split(/[,，、;；\s]+/).filter(Boolean);
-    if (ings.length) reasons.push('现有食材：' + ings.join('、') + ' → 优先消耗');
-
-    const allergies = p.allergies || [];
     if (allergies.length) reasons.push('已标记忌口：' + allergies.join('、') + '（请核对菜品配料）');
-
     if (p.sweetTooth) reasons.push('偏好甜口 → 可加一份水果或酸奶');
 
     const plan = MEAL_PLANS[idx % MEAL_PLANS.length];
-    return { idx: idx % MEAL_PLANS.length, plan, reasons, people, minutes, allergies };
+    return { mode: 'plan', idx: idx % MEAL_PLANS.length, plan, dishes: [], reasons, people, minutes, allergies };
   }
 
   /* ---------- 健身偏好与推荐 ---------- */
@@ -546,6 +609,12 @@
     recovery: ['恢复'],
   };
   const NOISY_EXERCISES = { jumping_jack: true, mountain_climber: true };
+  const EQUIPMENT_NEEDS = {
+    db_bench: 'dumbbell', incline_bench: 'dumbbell', db_fly: 'dumbbell',
+    db_row: 'dumbbell', db_press: 'dumbbell', lateral_raise: 'dumbbell', curl: 'dumbbell',
+    band_row: 'band', inverted_row: 'table', wall_sit: 'wall',
+    box_squat: 'chair', bench_dip: 'chair',
+  };
 
   function buildFitnessRecommendation(prefs) {
     const p = prefs || {};
@@ -573,6 +642,8 @@
     let pool = FITNESS_LIBRARY.filter(ex => {
       if (groups && !groups.includes(ex.group)) return false;
       if (quiet && NOISY_EXERCISES[ex.id]) return false;
+      const need = EQUIPMENT_NEEDS[ex.id];
+      if (need && need !== equipment) return false; // 需要器械的动作，但用户没选这个器械
       return true;
     });
     if (pool.length < 3) pool = FITNESS_LIBRARY.filter(ex => !(quiet && NOISY_EXERCISES[ex.id]));
@@ -580,7 +651,8 @@
     const count = Math.max(3, Math.min(8, Math.round(minutes / 3)));
     const exercises = pool.slice(0, count);
 
-    if (equipment !== 'none') reasons.push('有器械可用（' + equipment + '）');
+    if (equipment === 'none') reasons.push('无器械 → 只选徒手动作');
+    else reasons.push('有' + (FITNESS_EQUIPMENTS.find(e => e.key === equipment) || {}).label + ' → 含器械动作');
     if (quiet) reasons.push('低噪音模式 → 已避开跳跃类动作');
     if (level === 'beginner') reasons.push('新手友好 → 优先低门槛动作');
 
@@ -1058,7 +1130,14 @@
     }
 
     if (q.includes('吃什么') || q.includes('晚饭') || q.includes('午饭') || q.includes('早饭')) {
-      const plan = buildMealRecommendation(state.meals && state.meals.prefs || {}).plan;
+      const rec = buildMealRecommendation(state.meals && state.meals.prefs || {});
+      if (rec.mode === 'ingredients') {
+        return {
+          badge: '你的数据',
+          text: `按你现有的食材，可以做：\n${rec.dishes.map((d, i) => `${i + 1}. ${d.name}${d.ratio >= 1 ? '（食材齐全）' : '（还缺' + d.missing.join('、') + '）'}`).join('\n')}`,
+        };
+      }
+      const plan = rec.plan;
       return {
         badge: '你的数据',
         text: `今天推荐「${plan.name}」（约 ${plan.totalCalories} 千卡）：\n• 早餐：${plan.breakfast.dish}\n• 午餐：${plan.lunch.dish}\n• 晚餐：${plan.dinner.dish}`,
