@@ -1679,7 +1679,6 @@
       const sp = D.buildSleepPlan(state.sleep);
       const curHours = sp.log ? sp.log.hours : 7.5;
       const screenSleep = ensureScreenSleep();
-      const screenOn = screenSleep.enabled !== false;
       const recentSessions = (screenSleep.sessions || []).slice().sort((a, b) => b.start - a.start).slice(0, 8);
       const sleepChart = [];
       for (let i = 6; i >= 0; i--) {
@@ -1692,7 +1691,7 @@
         <div class="detail-section">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
             <h4 style="margin:0;">屏幕亮灭自动监测睡眠</h4>
-            <button type="button" class="mini-chip-btn ${screenOn ? 'primary' : ''}" data-action="toggle-screen-sleep">${screenOn ? '已开启 · 点此关闭' : '已关闭 · 点此开启'}</button>
+            <span class="soft-tag">内置 · 常开</span>
           </div>
           <div style="font-size:12px;color:var(--text-secondary);line-height:1.7;">
             • 手机锁屏 / 切到后台算「熄屏」；亮屏回到页面算「亮屏」。<br/>
@@ -2946,19 +2945,6 @@
         if (act === 'cycle-fitness') { state.fitness.variant = (state.fitness.variant + 1) % D.FITNESS_VARIANTS.length; commit(); toast('已切换今日训练方案'); }
         if (act === 'cycle-outfit') { state.wardrobe.variant = (state.wardrobe.variant || 0) + 1; commit(); if (activeModal) renderModalContent(); toast('已为你换一套穿搭'); }
         if (act === 'cycle-sleep-ritual') { state.sleep.variant = (state.sleep.variant || 0) + 1; commit(); renderModalContent(); }
-        if (act === 'toggle-screen-sleep') {
-          const ss = ensureScreenSleep();
-          ss.enabled = !(ss.enabled !== false);
-          if (ss.enabled) {
-            recordScreenEvent(document.hidden ? 'off' : 'on', true);
-            analyzeScreenSleepNow(false);
-            toast('已开启屏幕睡眠监测');
-          } else {
-            D.saveState(state);
-            renderModalContent();
-            toast('已关闭屏幕睡眠监测');
-          }
-        }
         if (act === 'reanalyze-screen-sleep') {
           analyzeScreenSleepNow(false);
           toast('已重新分析屏幕记录');
@@ -4031,10 +4017,10 @@
     if (activeTab === 'settings') renderSettingsPage();
   }
 
-  /* ---------- 屏幕亮灭 → 睡眠监测（页面可见性 API 推断手机屏幕亮/灭） ---------- */
+  /* ---------- 屏幕亮灭 → 睡眠监测（内置常开，页面可见性 API 推断手机屏幕亮/灭） ---------- */
   function ensureScreenSleep() {
     state.sleep = state.sleep || {};
-    if (!state.sleep.screen) state.sleep.screen = { enabled: true, events: [], sessions: [], lastAnalyzedAt: null };
+    if (!state.sleep.screen) state.sleep.screen = { events: [], sessions: [], lastAnalyzedAt: null };
     if (!Array.isArray(state.sleep.screen.events)) state.sleep.screen.events = [];
     if (!Array.isArray(state.sleep.screen.sessions)) state.sleep.screen.sessions = [];
     return state.sleep.screen;
@@ -4042,7 +4028,6 @@
 
   function recordScreenEvent(st, silent) {
     const ss = ensureScreenSleep();
-    if (ss.enabled === false) return;
     const now = Date.now();
     const last = ss.events[ss.events.length - 1];
     if (last && last.state === st && now - last.ts < 5000) return;
@@ -4054,7 +4039,6 @@
 
   function analyzeScreenSleepNow(silent) {
     const ss = ensureScreenSleep();
-    if (ss.enabled === false) return;
     const now = Date.now();
     const sessions = D.analyzeScreenSleep(ss.events, now);
     ss.sessions = sessions;
@@ -4068,13 +4052,10 @@
   }
 
   function initScreenSleepTracker() {
-    const ss = ensureScreenSleep();
-    if (ss.enabled === false) return;
     // 打开页面时视为屏幕亮
     recordScreenEvent(document.hidden ? 'off' : 'on', true);
     // 熄屏 / 切后台 = hidden；亮屏回到页面 = visible
     document.addEventListener('visibilitychange', () => {
-      if (ensureScreenSleep().enabled === false) return;
       if (document.hidden) {
         recordScreenEvent('off');
       } else {
