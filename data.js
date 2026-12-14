@@ -2773,7 +2773,7 @@
     { key: '学习', icon: 'note', color: '#4C8C7A',
       keys: ['背单词', '单词打卡', '单词', '英语', '读书', '看书', '阅读', '复习', '背书', '刷题', '自习', '网课', '听力', '背诵', '笔记', '学习', '作业'] },
     { key: '运动', icon: 'fitness', color: '#6B9B6E',
-      keys: ['练肩', '练背', '练胸', '练腿', '练臀', '腹肌', '有氧', '深蹲', '俯卧撑', '跑步', '拉伸', '健身', '运动', '力量', '核心', '手臂', '肩', '背', '胸', '腿', '臀', '臂'] },
+      keys: ['练肩', '练背', '练胸', '练腿', '练臀', '腹肌', '瘦肚子', '肚子', '马甲线', '腹部', '腰', '有氧', '深蹲', '俯卧撑', '跑步', '拉伸', '健身', '运动', '力量', '核心', '手臂', '肩', '背', '胸', '腿', '臀', '臂'] },
     { key: '植物', icon: 'sun', color: '#4C8C7A',
       keys: ['养花', '浇水', '绿植', '植物', '多肉', '盆栽', '施肥', '花草', '花'] },
     { key: '饮食饮水', icon: 'water', color: '#C09358',
@@ -2820,7 +2820,7 @@
     else if (/背|划船|引体/.test(text)) focusKey = '背';
     else if (/臀|翘臀/.test(text)) focusKey = '臀';
     else if (/腿|深蹲|下肢/.test(text)) focusKey = '腿';
-    else if (/核心|腹|腰|马甲线/.test(text)) focusKey = '核心';
+    else if (/核心|腹|肚|腰|马甲线/.test(text)) focusKey = '核心';
     else if (/心肺|有氧|跑步|跳绳|燃脂/.test(text)) focusKey = '心肺';
     else if (/拉伸|放松|恢复/.test(text)) focusKey = '恢复';
 
@@ -2873,6 +2873,21 @@
         { heading: '替代动作', items: altLines.length ? altLines : ['动作不适时降低幅度或减少次数即可'] },
       ],
       alternatives: alts,
+      tasks: chosen.map(ex => ({
+        title: ex.name,
+        desc: (ex.cues || []).join('；'),
+        amountOrDuration: ex.reps,
+        tips: (ex.cues || [])[0] || '动作标准优先，保持呼吸均匀',
+        alternatives: (ex.alt || []).map(a => `${a.c} → 换「${a.n}」(${a.p})`),
+      })),
+      metrics: {
+        items: [
+          { label: '训练部位', value: /瘦|减脂/.test(text) ? focusLabel + ' · 减脂方向' : focusLabel },
+          { label: '预计时长', value: `${min} 分钟` },
+          { label: '动作数', value: `${chosen.length} 个` },
+        ],
+        dailyTarget: chosen.length, unit: '个动作', track: 'tasks',
+      },
       recordFields: { placeholder: `如：${focusLabel}训练 ${min} 分钟，完成 ${chosen.slice(0, 2).map(e => e.name).join('、')}` },
     };
   }
@@ -3030,16 +3045,23 @@
       };
     }
     const sugarLine = params.noSugar ? '按「控糖/减脂」要求：全天不喝含糖饮料' : '想喝甜的改成无糖茶或气泡水';
-    const lactoseLine = params.lactose ? '已注意乳糖不耐：牛奶换成无乳糖牛奶、酸奶或豆浆' : '乳糖不耐可把牛奶换成酸奶或豆浆';
-    const vegLine = params.vegetarian ? '素食可用豆腐、豆干、鸡蛋等补充蛋白质' : '每餐都保证一份优质蛋白（蛋、奶、鱼、瘦肉、豆制品）';
+    const lactoseLine = params.lactose ? '已按「乳糖不耐」排除乳制品：牛奶换成无乳糖牛奶/豆浆/燕麦奶，酸奶选无乳糖款，奶酪少量慎选' : '乳糖不耐可把牛奶换成无糖豆浆或燕麦奶';
+    const vegLine = params.vegetarian ? '素食可用豆腐、豆干、鸡蛋等补充蛋白质' : (params.lactose ? '每餐一份优质蛋白：鸡蛋、鱼、鸡胸肉、豆腐、豆浆（避开牛奶/奶酪）' : '每餐都保证一份优质蛋白（蛋、奶、鱼、瘦肉、豆制品）');
+    const dairyLine = params.lactose ? '已排除乳制品：豆浆/燕麦奶/无乳糖奶替代牛奶' : '奶制品可选无糖酸奶或低脂牛奶';
     return {
-      cardConclusion: '今天按「少糖少油 + 多蛋白多蔬菜」来吃：每餐半盘菜、一掌心蛋白、主食减半',
-      cardReason: '控制精制糖和主食量、保证蛋白质和蔬菜，比单纯饿肚子更持久',
+      cardConclusion: `今天按「少糖少油 + 多蛋白多蔬菜」来吃${params.lactose ? '（已排除乳制品）' : ''}：每餐半盘菜、一掌心蛋白、主食减半`,
+      cardReason: '控制精制糖和主食量、保证蛋白质和蔬菜，比单纯饿肚子更持久' + (params.lactose ? '；已按你的「乳糖不耐」替换乳制品' : ''),
       dailyTips: [
         { title: '每餐一份蛋白质', durationOrAmount: '约一掌心', keyPoint: vegLine },
         { title: '蔬菜占半盘', durationOrAmount: '每餐 300~500g 全天', keyPoint: '优先清炒/蒸煮，少油少芡汁' },
         { title: '主食减半或换杂粮', durationOrAmount: '约一拳头', keyPoint: '白米饭换成杂粮饭、玉米、红薯更好' },
         { title: '戒掉含糖饮料', durationOrAmount: '全天', keyPoint: sugarLine },
+      ],
+      tasks: [
+        { title: '早餐：蛋白 + 主食 + 果蔬', desc: params.lactose ? '水煮蛋 1~2 个 + 全麦面包/燕麦 + 无糖豆浆（不喝牛奶）' : '水煮蛋 1~2 个 + 全麦面包/燕麦 + 牛奶或无糖豆浆', amountOrDuration: '早餐 · 约 400 千卡', tips: '吃七分饱，慢慢吃', alternatives: [params.lactose ? '无乳糖牛奶 + 鸡蛋' : '酸奶 + 鸡蛋'] },
+        { title: '午餐：一掌心蛋白 + 两份蔬菜 + 半份主食', desc: (params.vegetarian ? '豆腐/豆干/鸡蛋' : '鸡胸肉/鱼/瘦肉') + ' + 西兰花/青菜 + 半份杂粮饭', amountOrDuration: '午餐 · 约 550~650 千卡', tips: '外卖选蒸煮炖，少油炸和重酱汁', alternatives: [params.lactose ? '牛奶换豆浆（避开奶油浓汤）' : '主食换玉米/红薯'] },
+        { title: '晚餐：清淡高蛋白 + 蔬菜', desc: '清蒸鱼/豆腐 + 时蔬 + 少量主食；睡前 2 小时不进食', amountOrDuration: '晚餐 · 约 400~500 千卡', tips: '七分饱，少油少盐', alternatives: ['番茄豆腐菌菇汤 + 鸡丝沙拉'] },
+        { title: '避开含糖饮料与乳制品陷阱', desc: params.lactose ? '奶茶/拿铁/奶油蛋糕含乳制品需避开；饮料选白水或无糖茶' : '奶茶、果汁、含糖饮料是隐形糖大户', amountOrDuration: '全天', tips: lactoseLine, alternatives: [dairyLine] },
       ],
       safetyTips: [
         '不要极端节食或跳过正餐，容易反弹和暴食；有糖尿病、孕期、慢性病请遵医嘱饮食',
@@ -3047,10 +3069,18 @@
         '饮食调整循序渐进，出现头晕、乏力、心慌等不适及时恢复正常饮食并就医'
       ],
       details: [
-        { heading: '一日参考搭配', items: ['早餐：鸡蛋 1 个 + 全麦面包/燕麦 + 豆浆或牛奶', '午餐：鸡胸肉/鱼/瘦肉一掌心 + 两份蔬菜 + 半份米饭', '晚餐：清淡为主，豆腐/鸡蛋/鱼肉 + 蔬菜，主食少量；睡前 2 小时不进食'] },
-        { heading: '避坑清单', items: ['奶茶、果汁、含糖饮料是隐形糖大户', '油炸、加工零食、酱料热量高，尽量少碰', '细嚼慢咽，每餐 20 分钟以上'] },
-        { heading: '遇到嘴馋时', items: ['先喝一杯水等 10 分钟', '备一些低糖水果、坚果（一小把）或无糖酸奶当零食'] },
+        { heading: '一日参考搭配', items: [params.lactose ? '早餐：鸡蛋 1 个 + 全麦面包/燕麦 + 无糖豆浆（避开牛奶）' : '早餐：鸡蛋 1 个 + 全麦面包/燕麦 + 豆浆或牛奶', '午餐：鸡胸肉/鱼/瘦肉一掌心 + 两份蔬菜 + 半份米饭', '晚餐：清淡为主，豆腐/鸡蛋/鱼肉 + 蔬菜，主食少量；睡前 2 小时不进食', lactoseLine] },
+        { heading: '避坑清单', items: ['奶茶、果汁、含糖饮料是隐形糖大户', '油炸、加工零食、酱料热量高，尽量少碰', params.lactose ? '乳制品避坑：牛奶、拿铁、奶油汤、芝士蛋糕、普通酸奶' : '细嚼慢咽，每餐 20 分钟以上'] },
+        { heading: '遇到嘴馋时', items: ['先喝一杯水等 10 分钟', params.lactose ? '备一些低糖水果、坚果（一小把）或无乳糖酸奶当零食' : '备一些低糖水果、坚果（一小把）或无糖酸奶当零食'] },
       ],
+      metrics: {
+        items: [
+          { label: '每日热量', value: '约 1400~1600 千卡' },
+          { label: '蛋白质', value: '每餐一掌心（约 60~90g/天）' },
+          { label: '乳制品', value: params.lactose ? '已排除 · 豆浆/无乳糖奶替代' : '按需选择' },
+        ],
+        dailyTarget: 4, unit: '项任务', track: 'tasks',
+      },
       alternatives: [
         { title: '更轻松的 80/20 法', desc: '不追求每顿完美，八成清淡健康，两成留给喜欢的食物。', tips: [{ title: '80% 健康', durationOrAmount: '大部分正餐', keyPoint: '蔬菜 + 蛋白 + 适量主食' }, { title: '20% 享受', durationOrAmount: '每周 2~3 次小份', keyPoint: '想吃就吃一小份，不内疚' }] },
         { title: '换一份杂粮主食', desc: '把白米饭/面条换成玉米、红薯、杂粮饭，饱腹感更强。', tips: [{ title: '杂粮替换', durationOrAmount: '每餐 1 份', keyPoint: '占主食一半即可，循序渐进' }] },
@@ -3062,6 +3092,38 @@
   function customPlanChores(ctx) {
     const { text, params } = ctx;
     const min = params.minutes || 15;
+    if (/照片|相册|图片/.test(text)) {
+      return {
+        cardConclusion: '今天整理手机照片：先按年份/相册过一遍，删模糊重复的，再备份重要的',
+        cardReason: '重复和模糊照片占空间最多，先删这些最省时间',
+        dailyTips: [
+          { title: '选定一个相册/年份', durationOrAmount: '2 分钟', keyPoint: '别一次整理全部，先挑最近一年或一个相册' },
+          { title: '删模糊与重复', durationOrAmount: '10 分钟', keyPoint: '连拍重复的留最清楚的 1 张，截图和误拍直接删' },
+          { title: '建相册归类', durationOrAmount: '5 分钟', keyPoint: '按事件/人物建相册，方便以后找' },
+          { title: '备份重要照片', durationOrAmount: '5 分钟', keyPoint: '选家人合影、旅行等重要照片备份到云端或电脑' },
+        ],
+        tasks: [
+          { title: '选定一个相册/年份', desc: '选最近一年或某个相册开始整理', amountOrDuration: '2 分钟', tips: '先小范围，完成感更强', alternatives: ['只整理截图文件夹'] },
+          { title: '删除模糊、重复、误拍照片', desc: '连拍留最清楚的一张，截图和误拍删掉', amountOrDuration: '10 分钟', tips: '拿不准的先留着，别纠结', alternatives: ['只删截图和视频截图'] },
+          { title: '建相册并备份重要照片', desc: '按事件/人物建相册，重要照片备份', amountOrDuration: '8 分钟', tips: '家人合影、证件照优先备份', alternatives: ['先备份到电脑，以后再分类'] },
+        ],
+        safetyTips: [
+          '删除前确认重要照片已有备份，清空「最近删除」后无法恢复',
+          '重要证件照片不要随意发到公开网络，备份注意隐私',
+          '云端备份注意账号安全和空间费用，定期检查是否备份成功'
+        ],
+        details: [
+          { heading: '整理步骤', items: ['第 1 步：选一个相册/年份', '第 2 步：连拍留 1 张，删模糊、重复、误拍', '第 3 步：按事件建相册，给重要照片打星标', '第 4 步：备份到云端或电脑'] },
+          { heading: '省时技巧', items: ['利用手机自带的「重复项目」「模糊照片」检测', '每天只整理 10~15 分钟一个相册', '先整理截图和视频缩略图这些最占空间又不重要的'] },
+        ],
+        alternatives: [
+          { title: '只删截图 5 分钟版', desc: '没时间就只清截图和录屏。', tips: [{ title: '清理截图', durationOrAmount: '5 分钟', keyPoint: '把没用的截图和录屏删掉' }] },
+          { title: '先备份再整理', desc: '先把重要照片备份，再放心清理。', tips: [{ title: '一键备份', durationOrAmount: '10 分钟', keyPoint: '开启云相册或拷到电脑' }] },
+        ],
+        metrics: { items: [{ label: '今日目标', value: '整理 1 个相册' }, { label: '预计时长', value: `${min} 分钟` }, { label: '重点', value: '删重复 + 备份重要' }], dailyTarget: 3, unit: '项任务', track: 'tasks' },
+        recordFields: { placeholder: '如：整理 2024 相册，删了 150 张，建了 3 个相册' },
+      };
+    }
     return {
       cardConclusion: `今天花 ${min} 分钟先整理最显眼的那一块，见好就收`,
       cardReason: '从小区域开始最容易行动，完成感会带动继续做下去',
@@ -3084,6 +3146,12 @@
         { title: '只做 5 分钟版', desc: '没时间或不想动时，只清一个桌面也行。', tips: [{ title: '桌面 5 分钟', durationOrAmount: '5 分钟', keyPoint: '只把桌上的东西归位，其他不管' }] },
         { title: '先洗衣服/点开缴费', desc: '把要洗的衣服丢进洗衣机，或先把账单缴了——利用等待时间做别的。', tips: [{ title: '启动洗衣机', durationOrAmount: '2 分钟', keyPoint: '分类丢进洗衣机就不用管了' }, { title: '缴清待办账单', durationOrAmount: '5 分钟', keyPoint: '只走官方渠道缴费' }] },
       ],
+      tasks: [
+        { title: '清理最显眼的一块区域', desc: '选桌面/床/沙发一角，先把明显杂物归位', amountOrDuration: Math.max(3, Math.round(min * 0.35)) + ' 分钟', tips: '眼不见的地方先不管', alternatives: ['只收拾桌面'] },
+        { title: '分拣归类', desc: '要留的归位、要丢的进垃圾袋、要洗的放一起', amountOrDuration: Math.max(3, Math.round(min * 0.35)) + ' 分钟', tips: '准备垃圾袋和收纳盒', alternatives: ['先把垃圾桶清空再开始'] },
+        { title: '擦拭/扫地并归位', desc: '湿抹布擦一遍桌面，地面扫一下，物品放回固定位置', amountOrDuration: Math.max(2, Math.round(min * 0.3)) + ' 分钟', tips: '到点就停，见好就收', alternatives: ['只擦桌面，明天再扫地'] },
+      ],
+      metrics: { items: [{ label: '今日目标', value: `整理 ${min} 分钟` }, { label: '区域', value: /房间/.test(text) ? '房间' : '桌面/局部' }, { label: '原则', value: '到点就停' }], dailyTarget: 3, unit: '项任务', track: 'tasks' },
       recordFields: { placeholder: `如：整理${/房间/.test(text) ? '房间' : '桌面'} ${min} 分钟，扔掉 1 袋杂物` },
     };
   }
@@ -3341,7 +3409,7 @@
       ] },
     { key: '通用规划', label: '通用规划', icon: 'star', color: '#0E7490', keys: [], generic: true,
       slots: [
-        { key: 'goal', label: '你想让这个模块帮你解决什么？（必填）', placeholder: '如：学会剪辑 / 提高效率 / 规划一次活动…', required: true },
+        { key: 'goal', label: '你想让这个模块帮你解决什么？（可调整）', placeholder: '如：学会剪辑 / 提高效率 / 规划一次活动…' },
         { key: 'info', label: '需要哪些关键信息 / 限制（可选）', placeholder: '如：每天30分钟 / 预算500元 / 零基础' },
         { key: 'time', label: '期望时间 / 周期（可选）', placeholder: '如：2周内 / 本周' },
       ] },
@@ -3457,6 +3525,20 @@
         { title: '慢节奏版', desc: '每天只安排 1 个主景点 + 1 条美食街，午休更充足。', tips: [{ title: '慢游行程', durationOrAmount: '每天 1 主景点', keyPoint: '少走多看，体验更好' }] },
         { title: '雨天 / 室内备选', desc: '把户外景点换成博物馆、美术馆、书店或商场。', tips: [{ title: '室内备选', durationOrAmount: '半天', keyPoint: '按行程临时替换' }] },
       ],
+      tasks: [
+        { title: '预订交通与住宿', desc: `${city} ${days} 天：先订可退改的车票/机票和住宿（${stayTier}）`, amountOrDuration: '出发前 3~7 天', tips: '优先市中心或地铁沿线，看近期真实评价' },
+        { title: '预约热门景点', desc: `提前在官方渠道预约：${A.slice(0, 2).map(nm).join('、')}`, amountOrDuration: '出发前 1~3 天', tips: '注意闭馆日和预约时段' },
+        { title: '整理行前物品', desc: '证件、充电宝、雨伞、常用药、合适衣物', amountOrDuration: '出发前一晚', tips: '按上方行前清单逐项核对' },
+        { title: `${city}行程打卡`, desc: `第 1 天：${nm(A[0])} → ${nm(A[1])}；${days > 1 ? '之后按行程建议走' : '当天往返注意时间'}`, amountOrDuration: `${days} 天`, tips: '按天行程走，累了就休息，可用「换一套」切慢节奏' },
+      ],
+      metrics: {
+        items: [
+          { label: '行程天数', value: `${days} 天` },
+          { label: '预算档位', value: `${budget}（约 ${budgetPerDay}）` },
+          { label: '同行偏好', value: prefLabel ? prefLabel.slice(1).replace(/·/g, ' / ') : '综合' },
+        ],
+        dailyTarget: 4, unit: '项任务', track: 'tasks',
+      },
       recordFields: { placeholder: `如：${city}${days}天，打卡${nm(A[0])}、吃${nm(F[0])}，花费 xxx 元` },
     };
   }
@@ -3685,18 +3767,22 @@
 
   function buildSceneGeneric(values, ctx) {
     const name = ctx.name || '这个模块';
-    const goal = String(values.goal || '').trim();
+    const goal = String(values.goal || '').trim() || name;
     const info = String(values.info || '').trim();
     const time = String(values.time || '').trim();
-    const min = parseCustomParams(goal + ' ' + info).minutes || 15;
+    const min = Math.max(5, Math.min(15, parseCustomParams(goal + ' ' + info).minutes || 10));
     return {
-      cardConclusion: `关于「${goal}」：先拆成 3 步，今天完成第一步 ${min} 分钟`,
-      cardReason: '把目标说清楚再拆小步骤，比想很多更有用',
+      cardConclusion: `关于「${goal}」：今天先完成 3 件 5~15 分钟的小事，迈出第一步`,
+      cardReason: '把目标拆成小步骤先做起来，比想很多更有用',
       dailyTips: [
-        { title: '明确要达成的结果', durationOrAmount: '5 分钟', keyPoint: `用一句话写下「${goal}」成功的样子` },
-        { title: '第一步：最小行动', durationOrAmount: `${min} 分钟`, keyPoint: `只做最容易开始的一小步${info ? '（已考虑限制：' + info + '）' : ''}` },
-        { title: '安排时间', durationOrAmount: time || '本周内', keyPoint: '固定在每天同一时段，到点就开始' },
-        { title: '复盘调整', durationOrAmount: '每 2~3 天', keyPoint: '记录进展和卡点，调整下一步' },
+        { title: '写下今天要完成的一小步', durationOrAmount: '5 分钟', keyPoint: `把「${goal}」写成一句具体可执行的话` },
+        { title: '完成第一步行动', durationOrAmount: `${min} 分钟`, keyPoint: `做「${goal}」最容易开始的一步${info ? '（已考虑：' + info + '）' : ''}` },
+        { title: '记录并标记进度', durationOrAmount: '3 分钟', keyPoint: '完成后写下做了什么，明天接着下一步' },
+      ],
+      tasks: [
+        { title: '写下今天要完成的一小步', desc: `把「${goal}」具体成一句可执行的话`, amountOrDuration: '5 分钟', tips: '越具体越好，例如“先了解 3 个方法并记下要点”', alternatives: ['只写一个关键词'] },
+        { title: '完成第一步行动', desc: `做「${goal}」最容易开始的 ${min} 分钟`, amountOrDuration: `${min} 分钟`, tips: info ? `已考虑限制：${info}` : '先开始，不求完美', alternatives: ['只做 5 分钟迷你版'] },
+        { title: '记录并标记进度', desc: '完成后在下方写下做了什么、卡在哪里', amountOrDuration: '3 分钟', tips: '明天优先接着做下一步', alternatives: ['说给朋友听一遍'] },
       ],
       safetyTips: ['涉及健康、法律、财务等重大决定时，请咨询专业人员', '量力而行，别一次投入太多时间或金钱', '计划要留出缓冲，偶尔没做到也别放弃'],
       details: [
@@ -3708,6 +3794,7 @@
         { title: '更简单的起点', desc: '把第一步缩短到 5 分钟，先建立惯性。', tips: [{ title: '5 分钟起步', durationOrAmount: '5 分钟', keyPoint: '只做最简单的那一步' }] },
         { title: '找人一起', desc: '找朋友/同事监督或一起做，更容易坚持。', tips: [{ title: '结伴行动', durationOrAmount: '每周 1 次', keyPoint: '互相打卡，分享进度' }] },
       ],
+      metrics: { items: [{ label: '今日任务', value: '3 项' }, { label: '总时长', value: `${min + 8} 分钟` }, { label: '周期', value: time || '按自己的节奏' }], dailyTarget: 3, unit: '项任务', track: 'tasks' },
       recordFields: { placeholder: `如：为「${goal}」完成了第一步…` },
     };
   }
@@ -3760,6 +3847,205 @@
     }, body);
   }
 
+  /* ---------- 统一引擎：把各模板输出规整为统一 CustomModulePlan 结构 ---------- */
+  function finalizeCustomPlan(plan, meta) {
+    const p = plan || {};
+    const m = meta || {};
+    const name = p.name || m.name || '我的模块';
+    const userGoal = String(m.userGoal || p.userGoal || (m.text || '') || name).trim();
+    const conclusion = p.conclusion || p.cardConclusion || `今天先完成「${name}」的最小一步`;
+    p.title = p.title || name;
+    p.name = name;
+    p.subtitle = p.subtitle || (p.type === 'scene' ? ((p.sceneLabel || '规划') + ' · 专属方案') : ((p.category || '日常') + ' · 每日行动建议'));
+    p.userGoal = userGoal;
+    p.conclusion = conclusion;
+    p.cardConclusion = conclusion;
+
+    // reasons：2~4 条，必须引用用户输入
+    const reasons = Array.isArray(p.reasons) ? p.reasons.filter(Boolean).slice(0, 4) : [];
+    if (reasons.length < 2) {
+      const base = [];
+      base.push(`你提到「${userGoal}」，已按「${p.category || '通用'}」方向生成方案`);
+      if (p.cardReason) base.push(p.cardReason);
+      const srcForReason = (Array.isArray(p.tasks) && p.tasks.length) ? p.tasks : (Array.isArray(p.dailyTips) ? p.dailyTips : []);
+      if (srcForReason.length) base.push(`具体拆成 ${srcForReason.length} 项：${srcForReason.slice(0, 3).map(t => t.title).filter(Boolean).join('、')}`);
+      if (m.extra) base.push('已按补充条件调整：' + m.extra);
+      const merged = reasons.concat(base).filter((v, i, a) => a.indexOf(v) === i);
+      p.reasons = merged.slice(0, 4);
+    } else {
+      p.reasons = reasons;
+    }
+    if (p.reasons.length < 2) p.reasons.push('按你的目标与限制条件生成，可随时调整或换一套');
+
+    // tasks：统一结构 { title, desc, amountOrDuration, tips, alternatives, done }
+    if (!Array.isArray(p.tasks) || !p.tasks.length) {
+      const src = Array.isArray(p.dailyTips) ? p.dailyTips : [];
+      p.tasks = src.map(t => ({
+        title: t.title || '今日任务',
+        desc: t.keyPoint || '',
+        amountOrDuration: t.durationOrAmount || '15 分钟',
+        tips: t.keyPoint || '',
+        alternatives: Array.isArray(t.alternatives) ? t.alternatives : [],
+      }));
+    }
+    if (!p.tasks.length) {
+      p.tasks = [
+        { title: '确定今天的最小目标', desc: `明确「${name}」今天要做成什么`, amountOrDuration: '5 分钟', tips: '写下一句话即可', alternatives: [] },
+        { title: '完成第一步行动', desc: `开始做「${name}」最容易的一步`, amountOrDuration: '10 分钟', tips: '先开始，不求完美', alternatives: [] },
+        { title: '记录结果', desc: '完成后在下方记一笔', amountOrDuration: '2 分钟', tips: '写一句做了什么', alternatives: [] },
+      ];
+    }
+    p.tasks = p.tasks.map((t, i) => Object.assign({
+      title: t.title || ('任务 ' + (i + 1)),
+      desc: t.desc || t.tips || '',
+      amountOrDuration: t.amountOrDuration || t.durationOrAmount || '10 分钟',
+      tips: t.tips || t.desc || '',
+      alternatives: Array.isArray(t.alternatives) ? t.alternatives.map(a => String(a)) : [],
+      done: false,
+    }, { done: false }));
+    if (!Array.isArray(p.dailyTips) || !p.dailyTips.length) {
+      p.dailyTips = p.tasks.map(t => ({ title: t.title, durationOrAmount: t.amountOrDuration, keyPoint: t.desc || t.tips }));
+    }
+
+    if (!Array.isArray(p.safetyTips) || !p.safetyTips.length) {
+      p.safetyTips = ['量力而行，身体不适或遇到不确定的专业问题请咨询医生/专业人员'];
+    }
+    if (!Array.isArray(p.alternatives) || !p.alternatives.length) {
+      p.alternatives = [
+        { title: '缩短版', desc: '把每项任务时间减半，只保留最容易开始的两项。', tips: p.tasks.slice(0, 2).map(t => ({ title: t.title, durationOrAmount: '5~10 分钟', keyPoint: t.tips || t.desc })) },
+        { title: '换个时间', desc: '换到精力更好的时段来做，效果更好。', tips: p.tasks.slice(0, 2).map(t => ({ title: t.title, durationOrAmount: t.amountOrDuration || '10 分钟', keyPoint: t.tips || t.desc })) },
+      ];
+    }
+
+    // metrics / visualization
+    if (!p.metrics || typeof p.metrics !== 'object') p.metrics = { items: [] };
+    if (!Array.isArray(p.metrics.items)) p.metrics.items = [];
+    if (!p.metrics.dailyTarget) p.metrics.dailyTarget = p.tasks.length;
+    if (!p.metrics.unit) p.metrics.unit = '项';
+    if (!p.metrics.track) p.metrics.track = 'tasks';
+    if (!p.metrics.items.length) {
+      const c = p.category || '';
+      if (c === '运动') p.metrics.items = [{ label: '训练动作', value: `${p.tasks.length} 个` }, { label: '完成方式', value: '按组次勾选完成' }];
+      else if (c === '宠物') p.metrics.items = [{ label: '照护事项', value: `${p.tasks.length} 项` }, { label: '频率', value: '每天' }, { label: '重点观察', value: '精神 · 食欲 · 排便' }];
+      else if (c === '学习') p.metrics.items = [{ label: '今日时长', value: '按任务执行' }, { label: '任务数', value: `${p.tasks.length} 项` }, { label: '复习节奏', value: '当天 + 隔天 + 周末' }];
+      else if (c === '健康用药') p.metrics.items = [{ label: '服用频率', value: '按医嘱 / 每天' }, { label: '提醒要点', value: '固定时间 · 餐后 · 不漏服' }];
+      else if (c === '植物') p.metrics.items = [{ label: '今日任务', value: `${p.tasks.length} 项` }, { label: '浇水原则', value: '见干见湿 · 浇则浇透' }];
+      else if (c === '家务事务') p.metrics.items = [{ label: '今日任务', value: `${p.tasks.length} 项` }, { label: '原则', value: '10~15 分钟见好就收' }];
+      else if (c === '睡眠放松') p.metrics.items = [{ label: '今日任务', value: `${p.tasks.length} 项` }, { label: '核心目标', value: '固定时间 · 放下手机' }];
+      else if (c === '旅游出行') p.metrics.items = [{ label: '今日任务', value: `${p.tasks.length} 项` }, { label: '重点', value: '美食 · 住宿 · 行程 · 清单' }];
+      else p.metrics.items = [{ label: '今日任务', value: `${p.tasks.length} 项` }, { label: '目标', value: '全部勾选即完成' }];
+    }
+
+    // library：来自 details 的可搜索清单/资料库
+    if (!Array.isArray(p.library)) p.library = [];
+    if (p.library.length === 0) {
+      const details = Array.isArray(p.details) ? p.details : [];
+      details.forEach(sec => (sec.items || []).forEach(it => {
+        const s = String(it);
+        const idx = s.indexOf('：');
+        p.library.push({
+          category: sec.heading || '清单',
+          title: idx > 0 ? s.slice(0, idx) : s.slice(0, 16),
+          desc: idx > 0 ? s.slice(idx + 1) : s,
+          keywords: ((sec.heading || '') + ' ' + s).toLowerCase(),
+        });
+      }));
+      if (p.category === '运动') {
+        const seen = new Set(p.library.map(x => x.title));
+        FITNESS_LIBRARY.forEach(ex => {
+          if (seen.has(ex.name)) return;
+          p.library.push({ category: '动作库 · ' + ex.group, title: ex.name, desc: `${ex.reps} · ${(ex.cues || []).join('；')}`, keywords: (ex.name + ' ' + ex.group + ' ' + (ex.cues || []).join(' ')).toLowerCase() });
+        });
+      }
+      if (!p.library.length) {
+        p.library.push({ category: '说明', title: name, desc: conclusion, keywords: name.toLowerCase() });
+      }
+    }
+
+    if (!p.recordFields || !p.recordFields.placeholder) p.recordFields = { placeholder: '记录今天完成了什么…' };
+    const now = new Date().toISOString();
+    p.createdAt = p.createdAt || now;
+    p.updatedAt = now;
+    p.planVersion = 2;
+    return p;
+  }
+
+  // 自然语言目标 → 场景槽位（如“旅游成都3天舒适美食”）
+  function parseSceneGoalValues(sceneKey, text) {
+    const t = String(text || '').trim();
+    const v = {};
+    if (!t) return v;
+    if (sceneKey === '旅游出行' || sceneKey === '出差') {
+      const info = findTravelCity(t);
+      if (info) v.destination = info.city;
+      else {
+        const m = t.match(/(?:去|到|目的地[:：]?)\s*([一-龥]{2,6})/);
+        if (m) v.destination = m[1];
+      }
+      const d = t.match(/(\d{1,2})\s*天/); if (d) v.days = d[1];
+      if (/经济|穷游|省钱/.test(t)) v.budget = '经济';
+      else if (/品质|高端|奢华|豪华/.test(t)) v.budget = '品质';
+      else if (/舒适|中等/.test(t)) v.budget = '舒适';
+      const ss = [];
+      if (/美食|吃/.test(t)) ss.push('美食');
+      if (/自然|风景|户外|山水/.test(t)) ss.push('自然');
+      if (/人文|历史|文化|博物馆/.test(t)) ss.push('人文');
+      if (/亲子|带娃|孩子/.test(t)) ss.push('亲子');
+      if (/情侣|对象|两人/.test(t)) ss.push('情侣');
+      if (/独自|一个人/.test(t)) ss.push('独自');
+      if (ss.length) v.style = ss.join('·');
+      if (sceneKey === '出差' && /客户|开会|会议|培训|洽谈/.test(t)) v.purpose = t.match(/客户|开会|会议|培训|洽谈/)[0];
+    } else if (sceneKey === '装修') {
+      const r = t.match(/全屋|客厅|卧室|厨房|卫生间|阳台/); if (r) v.room = r[0];
+      if (/经济|省钱|便宜/.test(t)) v.budget = '经济（3~5万）';
+      else if (/品质|高端/.test(t)) v.budget = '品质（12万+）';
+      else if (/舒适|中等/.test(t)) v.budget = '舒适（6~10万）';
+      const s = t.match(/简约|北欧|奶油风?|原木|新中式|工业风?/); if (s) v.style = s[0].replace(/风$/, '');
+      if (/老房|翻新/.test(t)) v.note = '老房翻新';
+    } else if (sceneKey === '求职面试') {
+      if (/投简历|改简历/.test(t)) v.stage = '投简历';
+      else if (/笔试/.test(t)) v.stage = '笔试';
+      else if (/hr|谈薪|offer/i.test(t)) v.stage = 'HR面 / 谈薪';
+      else if (/面试/.test(t)) v.stage = '面试准备';
+      const m = t.replace(/求职|面试|找工作|准备|简历|校招|社招|跳槽|面试题|/g, '').trim();
+      if (m) v.position = m.slice(0, 12);
+    } else if (sceneKey === '备考计划') {
+      const d = t.match(/(\d{1,3})\s*天/); if (d) v.examTime = d[1] + '天';
+      const mm = t.match(/(\d{1,3})\s*分钟/); if (mm) v.dailyMinutes = mm[1];
+      const subj = t.replace(/(备考|考试|计划|每天|\d+\s*天|\d+\s*分钟)/g, '').trim();
+      if (subj) v.subject = subj.slice(0, 14);
+    } else if (sceneKey === '聚会') {
+      const p = t.match(/(\d{1,2})\s*(?:人|位)/); if (p) v.people = p[1];
+      if (/经济|便宜|省/.test(t)) v.budget = '经济（100 元内）';
+      else if (/品质|高端/.test(t)) v.budget = '品质（200 元+）';
+      else if (/舒适|中等/.test(t)) v.budget = '舒适（100~200 元）';
+      if (/生日/.test(t)) v.occasion = '生日派对';
+      else if (/家庭|家人/.test(t)) v.occasion = '家庭聚会';
+      else if (/团建|同事/.test(t)) v.occasion = '同事团建';
+      else if (/朋友|聚餐/.test(t)) v.occasion = '朋友聚餐';
+    } else if (sceneKey === '搬家') {
+      const h = t.match(/合租|单间|一居室|两居室|三居室/);
+      if (h) v.home = h[0] === '单间' ? '合租单间' : h[0];
+      if (/经济|自己搬/.test(t)) v.budget = '经济（自己搬）';
+      else if (/品质|打包/.test(t)) v.budget = '品质（全程打包服务）';
+      else if (/舒适|货拉拉/.test(t)) v.budget = '舒适（货拉拉/搬家师傅）';
+      const w = t.match(/本周[一二三四五六日天]?|下周[一二三四五六日天]?|月底|周末/); if (w) v.when = w[0];
+    } else if (sceneKey === '理财') {
+      if (/应急/.test(t)) v.goal = '攒应急金';
+      else if (/还债|负债|还款/.test(t)) v.goal = '还清债务';
+      else if (/投资|基金|股票/.test(t)) v.goal = '开始投资';
+      else if (/大额|买房|存一笔/.test(t)) v.goal = '攒一笔大额';
+      const m = t.match(/(?:每月|月存|存)\s*(\d{2,6})/); if (m) v.monthly = m[1];
+      if (/保守/.test(t)) v.risk = '保守';
+      else if (/进取|激进/.test(t)) v.risk = '进取';
+      else if (/稳健/.test(t)) v.risk = '稳健';
+    } else if (sceneKey === '通用规划') {
+      v.goal = t;
+      const mm = t.match(/(\d{1,3})\s*分钟/); if (mm) v.info = `每天 ${mm[1]} 分钟`;
+    }
+    return v;
+  }
+
   function buildCustomModulePlan(input) {
     let name = '', category = 'auto', extra = '';
     const inputObj = (input && typeof input === 'object') ? input : {};
@@ -3784,7 +4070,14 @@
       else if (category === 'auto' || !category) sceneDef = detectSceneTemplate(text);
     }
     const finishScene = (def) => {
-      const plan = buildScenePlan(def, promptValues, { name, extra, submitted });
+      let values = promptValues;
+      let submittedNow = submitted;
+      // 未识别新词 → 通用最小闭环模板直接生成（不空白），同时仍保留可选的补充目标表单
+      if (def.generic && !submitted) {
+        values = { goal: (inputObj.userGoal || name), info: extra || '', time: '' };
+        submittedNow = true;
+      }
+      const plan = buildScenePlan(def, values, { name, extra, submitted: submittedNow });
       const now = new Date().toISOString();
       const base = {
         name, category: def.key, icon: def.icon || 'star', color: def.color || '#0E7490',
@@ -3792,7 +4085,9 @@
         extra,
         createdAt: now, updatedAt: now,
       };
-      return Object.assign({}, plan, base, { name, category: def.key, icon: def.icon || plan.icon || 'star', color: def.color || plan.color || '#0E7490', createdAt: now, updatedAt: now });
+      const userGoal = inputObj.userGoal || (Object.values(values).filter(Boolean).join(' ').trim() || extra || name);
+      const merged = Object.assign({}, plan, base, { name, category: def.key, icon: def.icon || plan.icon || 'star', color: def.color || plan.color || '#0E7490', createdAt: now, updatedAt: now });
+      return finalizeCustomPlan(merged, { name, userGoal, text, extra });
     };
     if (sceneDef) return finishScene(sceneDef);
 
@@ -3843,7 +4138,7 @@
       }
     }
     const now = new Date().toISOString();
-    return Object.assign({
+    const merged = Object.assign({
       type: 'habit',
       name,
       category: cat.key,
@@ -3869,6 +4164,7 @@
       createdAt: now,
       updatedAt: now,
     });
+    return finalizeCustomPlan(merged, { name, userGoal: inputObj.userGoal || text, text, extra });
   }
 
   global.WisdomData = {
@@ -3910,6 +4206,8 @@
     CUSTOM_MODULE_TEMPLATES,
     findCustomModuleTemplate,
     buildCustomModulePlan,
+    finalizeCustomPlan,
+    parseSceneGoalValues,
     matchLibraryNote,
     buildTaskBrief,
     buildSleepPlan,

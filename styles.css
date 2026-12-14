@@ -953,6 +953,57 @@ body.modal-open .flip-wrap {
   padding: 9px 12px;
 }
 
+/* 自定义模块：统一任务勾选行 / 资料库 / 吸底保存 */
+.custom-task-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 9px 11px;
+  border-radius: 13px;
+  background: var(--glass-inner);
+  border: 1px solid var(--glass-hairline);
+  transition: opacity 0.15s ease;
+}
+
+.custom-task-row.done {
+  opacity: 0.62;
+}
+
+.custom-task-row.done .custom-tip-top span:first-child {
+  text-decoration: line-through;
+}
+
+.custom-task-row .check-box {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.custom-detail-ul {
+  margin: 4px 0 0 18px;
+  padding: 0;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  line-height: 1.75;
+}
+
+.custom-lib-item {
+  padding: 7px 0;
+  border-bottom: 1px solid var(--glass-hairline);
+}
+
+.custom-lib-item:last-child {
+  border-bottom: none;
+}
+
+.custom-sticky-actions {
+  position: sticky;
+  bottom: -4px;
+  margin-top: 12px;
+  padding: 8px 2px 6px;
+  background: linear-gradient(to top, var(--modal-bg) 82%, transparent);
+  z-index: 4;
+}
+
 body[data-theme="dark"] .custom-safety {
   color: #fcd34d;
   background: rgba(251, 191, 36, 0.12);

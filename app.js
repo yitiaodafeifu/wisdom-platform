@@ -1133,16 +1133,41 @@
   function ensureCustomPlan(cm) {
     if (!cm.plan || !Array.isArray(cm.plan.dailyTips) || !cm.plan.dailyTips.length) {
       const oldIcon = cm.icon, oldColor = cm.color;
-      cm.plan = D.buildCustomModulePlan({ name: cm.name, category: cm.category || 'auto', extra: '' });
+      cm.plan = D.buildCustomModulePlan({ name: cm.name, category: cm.category || 'auto', extra: cm.goalInput || '' });
+      if (oldIcon) cm.plan.icon = oldIcon;
+      if (oldColor) cm.plan.color = oldColor;
+    }
+    if (!Array.isArray(cm.plan.tasks) || !Array.isArray(cm.plan.reasons) || !cm.plan.metrics || !Array.isArray(cm.plan.library) || cm.plan.planVersion !== 2) {
+      const oldIcon = cm.plan.icon, oldColor = cm.plan.color;
+      cm.plan = D.finalizeCustomPlan(cm.plan, { name: cm.name, userGoal: cm.plan.userGoal || cm.goalInput || cm.name, text: cm.name });
       if (oldIcon) cm.plan.icon = oldIcon;
       if (oldColor) cm.plan.color = oldColor;
     }
     if (!cm.records) cm.records = {};
     if (!cm.checkIns) cm.checkIns = {};
+    if (!cm.taskDone) cm.taskDone = {};
     return cm.plan;
   }
 
-  /* 可选的 AI 增强：仅在配置了云端 API 且用户主动点击时调用；失败自动保留本地方案 */
+  /* 自定义模块统一统计：今日完成度 + 近 7 天记录 */
+  function customModuleStats(cm, plan, today) {
+    const tasks = Array.isArray(plan.tasks) ? plan.tasks : [];
+    const todayMap = (cm.taskDone && cm.taskDone[today]) || {};
+    const doneToday = tasks.reduce((a, _, i) => a + (todayMap[i] ? 1 : 0), 0);
+    const recToday = !!(cm.records && cm.records[today]);
+    const pct = tasks.length ? Math.round(doneToday / tasks.length * 100) : (recToday ? 100 : 0);
+    const days = [];
+    for (let i = 6; i >= 0; i--) {
+      const dk = D.addDaysKey(-i);
+      const map = (cm.taskDone && cm.taskDone[dk]) || {};
+      let count = Object.keys(map).filter(k => map[k]).length;
+      if (!count && cm.records && cm.records[dk]) count = 1;
+      days.push({ label: dk.slice(5), value: count });
+    }
+    return { tasks, doneToday, pct, days, recToday };
+  }
+
+  /* 可选的 AI 增强：仅在配置了云端 API 且用户主动点击/重新生成时调用；失败自动保留本地方案 */
   async function enhanceCustomPlanWithAI(cm) {
     const cfg = state.aiConfig || {};
     if (!cfg.apiKey) { toast('未配置 API Key，继续使用本地生成的方案'); return; }
@@ -1153,11 +1178,11 @@
       const sceneInfo = plan.type === 'scene'
         ? `\n场景类型：${plan.sceneLabel || plan.category}；用户填写的关键信息：${JSON.stringify(plan.sceneValues || {})}\n请生成更具体、贴合该目的地/条件的内容，details 按场景分栏（例如旅游：特色美食、周边住宿、行程建议、行前清单）。`
         : '';
-      const prompt = `请根据下面这个个人自定义模块，输出一个 JSON 方案（只返回 JSON 本体，不要其他文字）。
-模块名称：${cm.name}；类别：${plan.category}；本地已有方案：${JSON.stringify({ cardConclusion: plan.cardConclusion, dailyTips: plan.dailyTips, safetyTips: plan.safetyTips })}${sceneInfo}
+      const prompt = `请根据下面这个个人自定义模块，输出严格 JSON（只返回 JSON 本体，不要其他文字）。
+模块名称：${cm.name}；类别：${plan.category}；用户需求：${plan.userGoal || cm.name}；本地已有方案：${JSON.stringify({ conclusion: plan.conclusion, tasks: plan.tasks, safetyTips: plan.safetyTips })}${sceneInfo}
 JSON 格式：
-{"cardConclusion":"一句话今日结论","cardReason":"一句话原因","dailyTips":[{"title":"","durationOrAmount":"","keyPoint":""}],"safetyTips":["..."],"details":[{"heading":"","items":[""]}],"alternatives":[{"title":"","desc":""}]}
-要求：dailyTips 3~4 条、safetyTips 至少 1 条、内容具体可执行、有安全边界。`;
+{"conclusion":"一句话结论","reasons":["为什么这样推荐，引用用户需求"],"tasks":[{"title":"","desc":"","amountOrDuration":"15分钟/8次/每天1次","tips":"","alternatives":[""]}],"safetyTips":["..."],"alternatives":[{"title":"","desc":"","tips":[{"title":"","durationOrAmount":"","keyPoint":""}]}],"metrics":{"items":[{"label":"","value":""}]},"library":[{"category":"","title":"","desc":""}]}
+要求：tasks 3~4 条、reasons 2~4 条、safetyTips 至少 1 条、内容具体可执行、有安全边界，文案精准到对象。`;
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.apiKey },
@@ -1168,17 +1193,34 @@ JSON 格式：
       const content = (json.choices && json.choices[0] && json.choices[0].message && json.choices[0].message.content) || '';
       const m = content.match(/\{[\s\S]*\}/);
       const obj = JSON.parse(m ? m[0] : content);
-      if (!Array.isArray(obj.dailyTips) || !obj.dailyTips.length) throw new Error('返回格式不完整');
-      cm.plan = Object.assign({}, plan, {
-        cardConclusion: String(obj.cardConclusion || plan.cardConclusion),
-        cardReason: String(obj.cardReason || plan.cardReason),
-        dailyTips: obj.dailyTips.slice(0, 4),
+      if (!Array.isArray(obj.tasks) || !obj.tasks.length) throw new Error('返回格式不完整');
+      const merged = Object.assign({}, plan, {
+        conclusion: String(obj.conclusion || plan.conclusion),
+        cardConclusion: String(obj.conclusion || plan.conclusion),
+        cardReason: String((Array.isArray(obj.reasons) && obj.reasons[0]) || plan.cardReason || ''),
+        reasons: Array.isArray(obj.reasons) && obj.reasons.length ? obj.reasons.filter(Boolean).slice(0, 4) : plan.reasons,
+        tasks: obj.tasks.slice(0, 6).map(t => ({
+          title: String(t.title || '今日任务'),
+          desc: String(t.desc || t.tips || ''),
+          amountOrDuration: String(t.amountOrDuration || '10 分钟'),
+          tips: String(t.tips || t.desc || ''),
+          alternatives: Array.isArray(t.alternatives) ? t.alternatives.map(String) : [],
+        })),
         safetyTips: (Array.isArray(obj.safetyTips) && obj.safetyTips.length) ? obj.safetyTips : plan.safetyTips,
-        details: (Array.isArray(obj.details) && obj.details.length) ? obj.details : plan.details,
         alternatives: (Array.isArray(obj.alternatives) && obj.alternatives.length) ? obj.alternatives : plan.alternatives,
+        metrics: (obj.metrics && Array.isArray(obj.metrics.items)) ? {
+          items: obj.metrics.items.slice(0, 6),
+          dailyTarget: (plan.metrics && plan.metrics.dailyTarget) || obj.metrics.dailyTarget || obj.tasks.length,
+          unit: obj.metrics.unit || (plan.metrics && plan.metrics.unit) || '项',
+          track: 'tasks',
+        } : plan.metrics,
+        library: (Array.isArray(obj.library) && obj.library.length) ? obj.library : plan.library,
         altIndex: 0,
         updatedAt: new Date().toISOString(),
       });
+      cm.plan = D.finalizeCustomPlan(merged, { name: cm.name, userGoal: plan.userGoal || cm.name, text: cm.name + ' ' + (plan.userGoal || '') });
+      cm.plan.icon = plan.icon || cm.plan.icon;
+      cm.plan.color = plan.color || cm.plan.color;
       D.saveState(state);
       if (activeModal && activeModal.startsWith('custom:')) renderModalContent();
       renderAll();
@@ -1192,19 +1234,31 @@ JSON 格式：
   function renderCustomModuleCard(cm, idx) {
     const today = D.todayKey();
     const plan = ensureCustomPlan(cm);
-    const done = !!(cm.checkIns && cm.checkIns[today]);
+    const st = customModuleStats(cm, plan, today);
     const rec = cm.records[today];
+    const allDone = st.tasks.length > 0 && st.doneToday >= st.tasks.length;
+    const done = allDone || !!(cm.checkIns && cm.checkIns[today]);
+    const nextTask = st.tasks.find((_, i) => !(((cm.taskDone && cm.taskDone[today]) || {})[i]));
+    const subtitle = (st.doneToday > 0 || rec)
+      ? `今日已完成 ${st.doneToday}/${st.tasks.length}${rec ? ' · 已记录' : ''}`
+      : (plan.subtitle || plan.cardReason || '自定义模块');
+    const bottomLine = nextTask
+      ? `下一项：${nextTask.title}${nextTask.amountOrDuration ? ' · ' + nextTask.amountOrDuration : ''}`
+      : (rec ? ('今天：' + rec.text) : plan.conclusion);
     return `
       <article class="glass-card interactive module-card span-6 stagger-item" style="--i:${7 + idx};" data-open-modal="custom:${cm.id}">
         <div class="card-header">
           ${iconChipHtml(cm.icon || plan.icon || 'star', cm.color || plan.color || '#0E7490')}
           <div class="card-title-group">
             <div class="card-title">${esc(cm.name)}</div>
-            <div class="card-subtitle">${rec ? '今日已记录' : esc(plan.cardReason || ('自定义 · ' + (plan.category || '日常'))) }</div>
+            <div class="card-subtitle">${esc(subtitle)}</div>
           </div>
-          <button type="button" class="glass-btn ${done ? 'done-pill' : 'accent'}" data-toggle-custom="${cm.id}" onclick="event.stopPropagation()">${done ? '✓ 已打卡' : '打卡'}</button>
+          <button type="button" class="glass-btn ${done ? 'done-pill' : 'accent'}" data-toggle-custom="${cm.id}" onclick="event.stopPropagation()">${done ? '✓ 已完成' : '打卡'}</button>
         </div>
-        <div style="font-size:13px;color:var(--text-secondary);line-height:1.55;margin-top:6px;">${esc(rec ? ('今天：' + rec.text) : plan.cardConclusion)}</div>
+        <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.55;margin-top:6px;">
+          <div style="font-weight:650;">${esc(plan.conclusion || '')}</div>
+          <div style="margin-top:3px;color:var(--text-tertiary);">${esc(bottomLine)}</div>
+        </div>
       </article>
     `;
   }
@@ -2705,18 +2759,38 @@ JSON 格式：
       if (!cm) return closeModal();
       const plan = ensureCustomPlan(cm);
       const todayRec = cm.records[today];
-      const last30 = Array.from({ length: 30 }, (_, k) => D.addDaysKey(k - 29));
-      const count30 = last30.filter(dk => (cm.checkIns && cm.checkIns[dk]) || (cm.records && cm.records[dk])).length;
+      const st = customModuleStats(cm, plan, today);
+      const tasksAll = Array.isArray(plan.tasks) ? plan.tasks : [];
+      const todayTaskMap = (cm.taskDone && cm.taskDone[today]) || {};
       const alts = Array.isArray(plan.alternatives) ? plan.alternatives : [];
       const altIndex = (Number(plan.altIndex) || 0) % (1 + alts.length);
       const activeAlt = altIndex > 0 ? alts[altIndex - 1] : null;
-      const tips = (activeAlt && Array.isArray(activeAlt.tips) && activeAlt.tips.length) ? activeAlt.tips : (plan.dailyTips || []);
+      const altTasks = (activeAlt && Array.isArray(activeAlt.tips) && activeAlt.tips.length)
+        ? activeAlt.tips.map(t => ({ title: t.title, desc: t.keyPoint || '', amountOrDuration: t.durationOrAmount || '', tips: t.keyPoint || '', alternatives: [] }))
+        : null;
+      const showTasks = altTasks || tasksAll;
+      const reasons = Array.isArray(plan.reasons) ? plan.reasons : [];
       const safety = (Array.isArray(plan.safetyTips) && plan.safetyTips.length) ? plan.safetyTips : ['量力而行，身体不适时请先暂停'];
       const details = Array.isArray(plan.details) ? plan.details : [];
+      const metricsItems = (plan.metrics && Array.isArray(plan.metrics.items)) ? plan.metrics.items : [];
+      const library = Array.isArray(plan.library) ? plan.library : [];
       const aiReady = state.aiConfig && state.aiConfig.mode === 'cloud' && state.aiConfig.apiKey;
       const isScene = plan.type === 'scene' && Array.isArray(plan.slots) && plan.slots.length > 0;
       const sceneGenerated = isScene && plan.generated;
-      titleWrap.innerHTML = `${iconChipHtml(cm.icon || plan.icon || 'star', cm.color || plan.color || '#0E7490')}<div><div style="font-size:16px;font-weight:750;">${esc(cm.name)}</div><div style="font-size:12px;color:var(--text-secondary);">${esc(plan.cardConclusion || plan.category || '')}</div></div>`;
+      const color = cm.color || plan.color || '#0E7490';
+      titleWrap.innerHTML = `${iconChipHtml(cm.icon || plan.icon || 'star', color)}<div><div style="font-size:16px;font-weight:750;">${esc(cm.name)}</div><div style="font-size:12px;color:var(--text-secondary);">${esc(plan.subtitle || plan.category || '')}</div></div>`;
+
+      // 需求输入入口（所有自定义模块通用）
+      const goalVal = cm.goalInput || ((plan.userGoal && plan.userGoal !== cm.name) ? plan.userGoal : '');
+      const goalHtml = `
+        <div class="detail-section" style="padding-bottom:10px;">
+          <label class="field-label">你的具体想法 / 目标（随便写，按需求重新生成方案）</label>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <input class="glass-input" id="custom-goal-input" style="flex:1;min-width:160px;" value="${esc(goalVal)}" placeholder="如：减脂餐 乳糖不耐 / 旅游成都3天 / 练肩 / 每天15分钟" />
+            <button type="button" class="glass-btn accent" data-action="custom-generate-from-goal" data-cmid="${cm.id}">✨ 按需求生成方案</button>
+          </div>
+        </div>
+      `;
 
       // 场景规划型：顶部补充信息表单（2~4 个关键槽位）
       let slotFormHtml = '';
@@ -2737,125 +2811,100 @@ JSON 格式：
           </div>
         `;
       }
-      const recordSectionHtml = `
+
+      // 今日方案区（结论 + 指标 + 理由 + 可勾选任务）
+      const tasksHtml = `
         <div class="detail-section">
-          <h4>${isScene ? '打卡记录' : '今日记录'} ${todayRec ? '<span class="soft-tag" style="margin-left:6px;">今日已记录</span>' : ''}</h4>
-          <input class="glass-input" id="custom-record-text" value="${esc(todayRec?.text || '')}" placeholder="${esc((plan.recordFields && plan.recordFields.placeholder) || '记录今天完成了什么…')}" />
-          ${isScene ? `<input class="glass-input" id="custom-record-cost" type="number" min="0" value="${esc(todayRec?.cost || '')}" placeholder="花费（元，可选）" style="margin-top:8px;" />` : ''}
-          <input class="glass-input" id="custom-record-note" value="${esc(todayRec?.note || '')}" placeholder="备注（可选）" style="margin-top:8px;" />
-          <div style="display:flex;gap:10px;margin-top:10px;flex-wrap:wrap;align-items:center;">
-            <button type="button" class="glass-btn accent" data-save-custom-record="${cm.id}">${todayRec ? '更新今日记录' : (isScene ? '打卡记录' : '记录今天')}</button>
-            ${todayRec ? `<span style="font-size:12px;color:var(--text-secondary);">已记录：${esc(todayRec.text)}${todayRec.cost ? ' · 花费 ' + esc(todayRec.cost) + ' 元' : ''}${todayRec.note ? '（' + esc(todayRec.note) + '）' : ''}</span>` : ''}
-          </div>
-        </div>
-        <div class="detail-section">
-          <h4>最近 30 天记录（已打卡 ${count30} 天）</h4>
-          <div class="heatmap-row">
-            ${last30.map(dk => `<span class="heat-cell ${(cm.checkIns && cm.checkIns[dk]) || (cm.records && cm.records[dk]) ? 'on' : ''}" title="${dk}"></span>`).join('')}
+          <h4>今日方案${activeAlt ? '（换一套：' + esc(activeAlt.title) + '）' : ''}</h4>
+          <div style="font-size:17px;font-weight:800;line-height:1.45;margin-bottom:6px;">${esc(plan.conclusion || plan.cardConclusion || '')}</div>
+          ${activeAlt && activeAlt.desc ? `<div style="font-size:12px;color:var(--text-secondary);margin-bottom:6px;">${esc(activeAlt.desc)}</div>` : ''}
+          ${metricsItems.length ? `<div class="pill-row" style="margin:8px 0;">${metricsItems.map(m => `<span class="soft-tag">${esc(m.label)}：${esc(m.value)}</span>`).join('')}</div>` : ''}
+          ${reasons.length ? `<div style="font-size:12.5px;color:var(--text-secondary);line-height:1.7;margin-bottom:8px;">${reasons.map(r => `<div>· ${esc(r)}</div>`).join('')}</div>` : ''}
+          <div class="custom-tip-list">
+            ${showTasks.map((t, i) => {
+              const checked = !altTasks && !!todayTaskMap[i];
+              return `<div class="custom-task-row ${checked ? 'done' : ''}">
+                ${altTasks ? '' : `<button type="button" class="check-box ${checked ? 'checked' : ''}" data-toggle-custom-task="${cm.id}" data-task-index="${i}" title="${checked ? '取消完成' : '标记完成'}">${checked ? '✓' : ''}</button>`}
+                <div style="flex:1;min-width:0;">
+                  <div class="custom-tip-top"><span>${esc(t.title || '')}</span><span class="soft-tag">${esc(t.amountOrDuration || '')}</span></div>
+                  <div class="custom-tip-key">${esc(t.desc || t.tips || '')}</div>
+                  ${t.tips && t.desc && t.tips !== t.desc ? `<div style="font-size:11.5px;color:var(--text-tertiary);margin-top:2px;">要点：${esc(t.tips)}</div>` : ''}
+                  ${Array.isArray(t.alternatives) && t.alternatives.length ? `<div style="font-size:11.5px;color:var(--text-tertiary);margin-top:2px;">替代：${t.alternatives.map(esc).join('；')}</div>` : ''}
+                </div>
+              </div>`;
+            }).join('')}
           </div>
         </div>
       `;
-      const sceneDetailBlocks = details.map(sec => `
-        <div class="detail-section">
-          <h4>${esc(sec.heading || '')}</h4>
-          <ul style="margin:0 0 0 18px;padding:0;font-size:12.5px;color:var(--text-secondary);line-height:1.75;">
-            ${(sec.items || []).map(it => `<li>${esc(it)}</li>`).join('')}
-          </ul>
-        </div>
-      `).join('');
 
-      if (isScene) {
-        if (!sceneGenerated) {
-          body.innerHTML = `
-            ${slotFormHtml}
-            <div class="detail-section">
-              <div style="font-size:14px;font-weight:750;margin-bottom:6px;">${esc(plan.cardConclusion || '先补充关键信息，马上生成专属方案')}</div>
-              <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.65;">${esc(plan.cardReason || '')}</div>
-              <div class="custom-tip-list" style="margin-top:10px;">
-                ${tips.map(t => `<div class="custom-tip-item" style="cursor:default;"><div class="custom-tip-top"><span>${esc(t.title || '')}</span><span class="soft-tag">${esc(t.durationOrAmount || '')}</span></div><div class="custom-tip-key">${esc(t.keyPoint || '')}</div></div>`).join('')}
-              </div>
-            </div>
-            <div class="detail-section"><div class="custom-safety">⚠️ 注意事项：${safety.map(s => esc(s)).join('；')}</div></div>
-            <div class="detail-section" style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button type="button" class="mini-chip-btn" data-delete-custom="${cm.id}" style="color:var(--danger);">删除此模块</button>
-            </div>
-          `;
-          return;
-        }
-        body.innerHTML = `
-          ${slotFormHtml}
-          <div class="detail-section">
-            <span class="soft-tag" style="display:inline-block;margin-bottom:6px;">${esc(plan.sceneLabel || '方案')} · 总览</span>
-            <div style="font-size:17px;font-weight:800;line-height:1.45;">${esc(plan.cardConclusion)}</div>
-            <div style="font-size:12.5px;color:var(--text-secondary);margin-top:6px;line-height:1.6;">${esc(plan.cardReason)}</div>
-          </div>
-          <div class="detail-section">
-            <h4>今日重点${activeAlt ? '（换一套：' + esc(activeAlt.title) + '）' : ''}</h4>
-            ${activeAlt && activeAlt.desc ? `<div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:6px;">${esc(activeAlt.desc)}</div>` : ''}
-            <div class="custom-tip-list">
-              ${tips.map(t => `
-                <button type="button" class="custom-tip-item" data-fill-record="${esc((t.title || '') + (t.keyPoint ? '：' + t.keyPoint : ''))}">
-                  <div class="custom-tip-top"><span>${esc(t.title || '')}</span><span class="soft-tag">${esc(t.durationOrAmount || '')}</span></div>
-                  <div class="custom-tip-key">${esc(t.keyPoint || '')}</div>
-                </button>
-              `).join('')}
-            </div>
-          </div>
-          ${sceneDetailBlocks}
-          <div class="detail-section"><div class="custom-safety">⚠️ 安全与注意事项：${safety.map(s => esc(s)).join('；')}</div></div>
-          <div class="detail-section" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-            ${alts.length ? `<button type="button" class="mini-chip-btn primary" data-action="custom-alt" data-cmid="${cm.id}">🔁 换一套</button>` : ''}
-            ${aiReady ? `<button type="button" class="mini-chip-btn" data-action="custom-ai" data-cmid="${cm.id}">✨ 小智 AI 增强</button>` : ''}
-            <button type="button" class="mini-chip-btn" data-delete-custom="${cm.id}" style="color:var(--danger);">删除此模块</button>
-          </div>
-          ${recordSectionHtml}
-        `;
-        return;
-      }
+      const safetyHtml = `<div class="detail-section"><div class="custom-safety">⚠️ 安全与注意事项：${safety.map(s => esc(s)).join('；')}</div></div>`;
 
-      body.innerHTML = `
-        <div class="detail-section">
-          <h4>今天怎么做${activeAlt ? '（换一个：' + esc(activeAlt.title) + '）' : ''}</h4>
-          <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.65;margin-bottom:8px;">
-            ${esc(plan.cardReason || '')}${activeAlt && activeAlt.desc ? '<br/>' + esc(activeAlt.desc) : ''}
-          </div>
-          <div class="custom-tip-list">
-            ${tips.map(t => `
-              <button type="button" class="custom-tip-item" data-fill-record="${esc((t.title || '') + (t.keyPoint ? '：' + t.keyPoint : ''))}">
-                <div class="custom-tip-top"><span>${esc(t.title || '')}</span><span class="soft-tag">${esc(t.durationOrAmount || '')}</span></div>
-                <div class="custom-tip-key">${esc(t.keyPoint || '')}</div>
-              </button>
-            `).join('')}
-          </div>
-          <div style="font-size:11.5px;color:var(--text-tertiary);margin-top:6px;">点上面任意一条可自动填入下方记录框</div>
-        </div>
-        <div class="detail-section">
-          <div class="custom-safety">⚠️ 安全提示：${safety.map(s => esc(s)).join('；')}</div>
-        </div>
-        <details class="detail-section custom-details">
-          <summary>查看完整方案（${details.length} 部分${alts.length ? ' · ' + alts.length + ' 个备选' : ''}）</summary>
-          ${details.map(sec => `
-            <div style="margin-top:8px;">
-              <div style="font-weight:700;font-size:13px;">${esc(sec.heading || '')}</div>
-              <ul style="margin:4px 0 0 18px;padding:0;font-size:12.5px;color:var(--text-secondary);line-height:1.7;">
-                ${(sec.items || []).map(it => `<li>${esc(it)}</li>`).join('')}
-              </ul>
-            </div>
-          `).join('')}
-          ${alts.length ? `
-            <div style="margin-top:10px;">
-              <div style="font-weight:700;font-size:13px;">备选方案</div>
-              ${alts.map((a, i) => `<div style="font-size:12.5px;color:var(--text-secondary);margin-top:4px;">${i + 1}. <strong>${esc(a.title)}</strong>：${esc(a.desc || '')}</div>`).join('')}
-            </div>
-          ` : ''}
-        </details>
+      const actionsHtml = `
         <div class="detail-section" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-          <button type="button" class="mini-chip-btn primary" data-action="custom-alt" data-cmid="${cm.id}">🔁 换一个</button>
+          ${alts.length ? `<button type="button" class="mini-chip-btn primary" data-action="custom-alt" data-cmid="${cm.id}">🔁 换一套</button>` : ''}
           ${aiReady ? `<button type="button" class="mini-chip-btn" data-action="custom-ai" data-cmid="${cm.id}">✨ 小智 AI 增强</button>` : ''}
           <button type="button" class="mini-chip-btn" data-delete-custom="${cm.id}" style="color:var(--danger);">删除此模块</button>
         </div>
-        ${recordSectionHtml}
       `;
+
+      // 记录与可视化（进度环 + 近7天柱状图 + 记录输入，保存按钮吸底）
+      const statsHtml = `
+        <div class="detail-section">
+          <h4>记录与可视化</h4>
+          <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:10px;">
+            ${svgRingHtml(st.pct / 100, color, 64, 6.5, st.pct + '%', st.doneToday + '/' + (tasksAll.length || 1))}
+            <div style="flex:1;min-width:150px;">
+              <div style="font-size:13px;font-weight:700;">今日完成 ${st.doneToday}/${tasksAll.length || 1} 项</div>
+              <div style="font-size:11.5px;color:var(--text-tertiary);margin-top:2px;">近 7 天完成趋势</div>
+              ${historyBarSvg(st.days, color)}
+            </div>
+          </div>
+          <input class="glass-input" id="custom-record-text" value="${esc(todayRec?.text || '')}" placeholder="${esc((plan.recordFields && plan.recordFields.placeholder) || '记录今天完成了什么…')}" />
+          ${isScene ? `<input class="glass-input" id="custom-record-cost" type="number" min="0" value="${esc(todayRec?.cost || '')}" placeholder="花费（元，可选）" style="margin-top:8px;" />` : ''}
+          <input class="glass-input" id="custom-record-note" value="${esc(todayRec?.note || '')}" placeholder="备注（可选）" style="margin-top:8px;" />
+          <div class="custom-sticky-actions">
+            <button type="button" class="glass-btn accent" style="width:100%;justify-content:center;" data-save-custom-record="${cm.id}">${todayRec ? '更新今日记录' : '完成打卡 / 记录今天'}</button>
+            ${todayRec ? `<div style="font-size:12px;color:var(--text-secondary);margin-top:6px;">今日已记录：${esc(todayRec.text)}${todayRec.cost ? ' · 花费 ' + esc(todayRec.cost) + ' 元' : ''}${todayRec.note ? '（' + esc(todayRec.note) + '）' : ''}</div>` : ''}
+          </div>
+        </div>
+      `;
+
+      // 资料库（折叠 + 搜索过滤）
+      const libHtml = library.length ? `
+        <details class="detail-section custom-details">
+          <summary>📚 资料库 / 清单（${library.length}）</summary>
+          <input class="glass-input" id="custom-lib-search" placeholder="搜索资料库（如：火锅 / 住宿 / 动作名）" style="margin:8px 0;" />
+          <div id="custom-lib-list" style="max-height:260px;overflow:auto;">
+            ${library.map(it => `<div class="custom-lib-item" data-lib-text="${esc(((it.title || '') + ' ' + (it.desc || '') + ' ' + (it.category || '') + ' ' + (it.keywords || '')).toLowerCase())}"><span class="soft-tag">${esc(it.category || '资料')}</span> <strong style="font-size:12.5px;">${esc(it.title || '')}</strong><div style="font-size:12px;color:var(--text-secondary);line-height:1.55;margin-top:2px;">${esc(it.desc || '')}</div></div>`).join('')}
+          </div>
+        </details>
+      ` : '';
+
+      if (isScene && !sceneGenerated) {
+        body.innerHTML = `${goalHtml}${slotFormHtml}
+          <div class="detail-section">
+            <div style="font-size:14px;font-weight:750;margin-bottom:6px;">${esc(plan.conclusion || plan.cardConclusion || '先补充关键信息，马上生成专属方案')}</div>
+            <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.65;">${esc(plan.cardReason || '')}</div>
+            <div class="custom-tip-list" style="margin-top:10px;">${(plan.dailyTips || []).map(t => `<div class="custom-tip-item" style="cursor:default;"><div class="custom-tip-top"><span>${esc(t.title || '')}</span><span class="soft-tag">${esc(t.durationOrAmount || '')}</span></div><div class="custom-tip-key">${esc(t.keyPoint || '')}</div></div>`).join('')}</div>
+          </div>
+          ${safetyHtml}${actionsHtml}`;
+        return;
+      }
+
+      if (isScene && sceneGenerated) {
+        const detailBlocks = details.map(sec => `<div class="detail-section"><h4>${esc(sec.heading || '')}</h4><ul class="custom-detail-ul">${(sec.items || []).map(it => `<li>${esc(it)}</li>`).join('')}</ul></div>`).join('');
+        body.innerHTML = `${goalHtml}${slotFormHtml}${tasksHtml}${safetyHtml}${detailBlocks}${actionsHtml}${statsHtml}${libHtml}`;
+        return;
+      }
+
+      // 日常习惯型
+      body.innerHTML = `${goalHtml}${tasksHtml}${safetyHtml}
+        <details class="detail-section custom-details">
+          <summary>查看完整方案（${details.length} 部分${alts.length ? ' · ' + alts.length + ' 个备选' : ''}）</summary>
+          ${details.map(sec => `<div style="margin-top:8px;"><div style="font-weight:700;font-size:13px;">${esc(sec.heading || '')}</div><ul class="custom-detail-ul">${(sec.items || []).map(it => `<li>${esc(it)}</li>`).join('')}</ul></div>`).join('')}
+          ${alts.length ? `<div style="margin-top:10px;"><div style="font-weight:700;font-size:13px;">备选方案</div>${alts.map((a, i) => `<div style="font-size:12.5px;color:var(--text-secondary);margin-top:4px;">${i + 1}. <strong>${esc(a.title)}</strong>：${esc(a.desc || '')}</div>`).join('')}</div>` : ''}
+        </details>
+        ${actionsHtml}${statsHtml}${libHtml}`;
       return;
     }
 
@@ -3407,6 +3456,32 @@ JSON 格式：
         return;
       }
 
+      // 自定义模块：勾选/取消任务
+      const customTaskBtn = e.target.closest('[data-toggle-custom-task]');
+      if (customTaskBtn) {
+        const cm = state.customModules.find(c => c.id === customTaskBtn.dataset.toggleCustomTask);
+        if (cm) {
+          const idx = Number(customTaskBtn.dataset.taskIndex);
+          cm.taskDone = cm.taskDone || {};
+          cm.taskDone[today] = cm.taskDone[today] || {};
+          cm.taskDone[today][idx] = !cm.taskDone[today][idx];
+          const planT = ensureCustomPlan(cm);
+          const tasksT = Array.isArray(planT.tasks) ? planT.tasks : [];
+          const allDone = tasksT.length > 0 && tasksT.every((_, i) => cm.taskDone[today][i]);
+          cm.checkIns = cm.checkIns || {};
+          cm.checkIns[today] = allDone;
+          D.saveState(state);
+          renderModalContent();
+          renderAll();
+          if (cm.taskDone[today][idx]) {
+            fxApi.burst(e.clientX, e.clientY);
+            playTone('pop');
+            toast(allDone ? '今日任务全部完成 🎉' : `已完成「${tasksT[idx] && tasksT[idx].title || '任务'}」`);
+          }
+        }
+        return;
+      }
+
       // 自定义模块：保存今日记录
       const saveRec = e.target.closest('[data-save-custom-record]');
       if (saveRec) {
@@ -3545,6 +3620,50 @@ JSON 格式：
             renderModalContent();
             toast(plan.altIndex === 0 ? '已切回主方案' : '已换成备选方案「' + (plan.alternatives[plan.altIndex - 1].title || '') + '」');
           }
+        }
+        if (act === 'custom-generate-from-goal') {
+          const cmid = (e.target.closest('[data-cmid]') || {}).dataset?.cmid;
+          const cm = state.customModules.find(c => c.id === cmid);
+          const ta = document.getElementById('custom-goal-input');
+          const goalText = (ta && ta.value || '').trim();
+          if (!cm) return;
+          if (!goalText) { toast('先输入你的想法或目标，比如「减脂餐 乳糖不耐」「旅游成都3天」「练肩」'); return; }
+          const plan0 = ensureCustomPlan(cm);
+          const keepIcon = cm.icon || plan0.icon, keepColor = cm.color || plan0.color;
+          if (plan0.type === 'scene' && plan0.sceneKey && plan0.sceneKey !== '通用规划') {
+            const parsed = D.parseSceneGoalValues(plan0.sceneKey, goalText);
+            const merged = Object.assign({}, plan0.sceneValues || {}, parsed);
+            const slots = plan0.slots || [];
+            const missing = slots.filter(s => s.required && !String(merged[s.key] || '').trim());
+            if (missing.length) {
+              const partial = {};
+              Object.keys(merged).forEach(k => { if (merged[k]) partial[k] = merged[k]; });
+              const tempPlan = D.buildCustomModulePlan({ name: cm.name, category: plan0.sceneKey, extra: plan0.extra || '', userGoal: goalText, prompts: partial });
+              tempPlan.icon = keepIcon; tempPlan.color = keepColor;
+              cm.plan = tempPlan; cm.category = tempPlan.category; cm.goalInput = goalText;
+              D.saveState(state);
+              renderModalContent(); renderAll();
+              toast('还需要填写：' + missing.map(s => s.label.replace(/（.*?）/g, '').replace(/[？?！!。]+$/g, '')).join('、'));
+              return;
+            }
+            const newPlan = D.buildCustomModulePlan({ name: cm.name, category: plan0.sceneKey, extra: plan0.extra || '', userGoal: goalText, prompts: merged });
+            newPlan.icon = keepIcon; newPlan.color = keepColor;
+            cm.plan = newPlan; cm.category = newPlan.category; cm.goalInput = goalText;
+            D.saveState(state);
+            renderModalContent(); renderAll();
+            toast(`已按需求生成：${newPlan.conclusion || newPlan.cardConclusion} ✅`);
+            if (state.aiConfig && state.aiConfig.mode === 'cloud' && state.aiConfig.apiKey) enhanceCustomPlanWithAI(cm);
+            return;
+          }
+          // 非场景 / 通用规划：按名称 + 目标重新识别分流，生成统一方案
+          const newPlan = D.buildCustomModulePlan({ name: cm.name, category: 'auto', extra: goalText, userGoal: goalText });
+          newPlan.icon = keepIcon; newPlan.color = keepColor;
+          cm.plan = newPlan; cm.category = newPlan.category; cm.goalInput = goalText;
+          D.saveState(state);
+          renderModalContent(); renderAll();
+          toast(`已按需求生成：${newPlan.conclusion || newPlan.cardConclusion} ✅`);
+          if (state.aiConfig && state.aiConfig.mode === 'cloud' && state.aiConfig.apiKey) enhanceCustomPlanWithAI(cm);
+          return;
         }
         if (act === 'custom-plan-generate') {
           const cm = state.customModules.find(c => c.id === (e.target.closest('[data-cmid]') || {}).dataset?.cmid);
@@ -3973,10 +4092,10 @@ JSON 格式：
         const category = String(fd.get('category') || 'auto');
         const extra = String(fd.get('extra') || '').trim();
         const tpl = D.findCustomModuleTemplate(name);
-        const plan = D.buildCustomModulePlan({ name, category, extra });
+        const plan = D.buildCustomModulePlan({ name, category, extra, userGoal: extra || name });
         const chosenIcon = String(fd.get('icon') || 'star');
         const chosenColor = String(fd.get('color') || '#0E7490');
-        state.customModules.push({
+        const cm = {
           id: 'cm_' + Date.now(),
           name,
           // 图标/颜色：优先使用类别模板（如宠物/学习/用药…），否则沿用可选配置
@@ -3984,12 +4103,19 @@ JSON 格式：
           color: plan.color || (tpl ? tpl.color : chosenColor),
           category: plan.category,
           tplId: tpl ? tpl.id : null,
+          goalInput: extra || '',
           plan,
           checkIns: {},
           records: {},
-        });
+          taskDone: {},
+        };
+        state.customModules.push(cm);
         closeModal(); commit();
-        toast(`已创建「${name}」：${plan.cardConclusion}`);
+        toast(`已创建「${name}」：${plan.conclusion || plan.cardConclusion}`);
+        // 仅在新建模块且已配置云端 API 时调用一次增强；失败保留本地方案
+        if (state.aiConfig && state.aiConfig.mode === 'cloud' && state.aiConfig.apiKey) {
+          enhanceCustomPlanWithAI(cm);
+        }
         return;
       }
 
@@ -4156,6 +4282,12 @@ JSON 格式：
         renderModalContent();
         const inp = $('#fitness-search-input');
         if (inp) { inp.focus(); const len = inp.value.length; inp.setSelectionRange(len, len); }
+      }
+      if (e.target && e.target.id === 'custom-lib-search') {
+        const q = (e.target.value || '').trim().toLowerCase();
+        $$('#custom-lib-list .custom-lib-item').forEach(el => {
+          el.style.display = !q || (el.dataset.libText || '').includes(q) ? '' : 'none';
+        });
       }
     });
   }
