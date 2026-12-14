@@ -2643,6 +2643,7 @@
       const done = !!(cm.checkIns && cm.checkIns[today]);
       const last30 = Array.from({ length: 30 }, (_, k) => D.addDaysKey(k - 29));
       const count30 = last30.filter(dk => cm.checkIns?.[dk]).length;
+      const cmTpl = D.findCustomModuleTemplate(cm.name);
       titleWrap.innerHTML = `${iconChipHtml(cm.icon || 'star', cm.color || '#0E7490')}<div><div style="font-size:16px;font-weight:750;">${esc(cm.name)}</div><div style="font-size:12px;color:var(--text-secondary);">最近 30 天已打卡 ${count30} 天</div></div>`;
       body.innerHTML = `
         <div class="detail-section">
@@ -2652,6 +2653,13 @@
             <button type="button" class="glass-btn" style="color:var(--danger);" data-delete-custom="${cm.id}">删除此模块</button>
           </div>
         </div>
+        ${cmTpl ? `
+          <div class="detail-section">
+            <h4>✨ 为你匹配的「${esc(cmTpl.name)}」建议</h4>
+            <div style="font-size:13px;font-weight:700;margin-bottom:6px;">每日目标：${esc(cmTpl.goal)}</div>
+            <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.75;">${cmTpl.tips.map(t => `<div>· ${esc(t)}</div>`).join('')}</div>
+          </div>
+        ` : ''}
         <div class="detail-section">
           <h4>最近 30 天记录</h4>
           <div class="heatmap-row">
@@ -2668,8 +2676,9 @@
         <form id="custom-add-form" class="detail-section">
           <div style="display:flex;flex-direction:column;gap:10px;">
             <div><label class="field-label">模块名称</label><input class="glass-input" name="name" placeholder="例如：背单词、冥想、早起喝水" required /></div>
+            <div style="font-size:11.5px;color:var(--text-tertiary);line-height:1.6;">输入名称后会自动匹配对应的每日目标和小建议（如：喝水 / 背单词 / 早睡 / 冥想 / 记账 / 护肤…），创建后直接可用。</div>
             <div class="form-grid">
-              <div><label class="field-label">图标</label><select class="glass-input" name="icon"><option value="water">水滴</option><option value="star">星星</option><option value="check">完成</option><option value="fitness">运动</option></select></div>
+              <div><label class="field-label">图标</label><select class="glass-input" name="icon"><option value="water">水滴</option><option value="star">星星</option><option value="check">完成</option><option value="fitness">运动</option><option value="note">笔记</option><option value="sleep">睡眠</option><option value="heart">爱心</option><option value="meal">餐食</option><option value="sun">太阳</option><option value="game">游戏</option><option value="school">学习</option></select></div>
               <div><label class="field-label">主题色</label><select class="glass-input" name="color"><option value="#0E7490">深青</option><option value="#6B57D6">薰衣草紫</option><option value="#4C8C7A">森林绿</option><option value="#C77BC4">樱花粉</option></select></div>
             </div>
             <button type="submit" class="glass-btn accent" style="align-self:flex-start;">创建并添加到首页</button>
@@ -3658,14 +3667,20 @@
       if (form.id === 'custom-add-form') {
         e.preventDefault();
         const fd = new FormData(form);
+        const name = String(fd.get('name')).trim();
+        const tpl = D.findCustomModuleTemplate(name);
+        const chosenIcon = String(fd.get('icon') || 'star');
+        const chosenColor = String(fd.get('color') || '#0E7490');
         state.customModules.push({
           id: 'cm_' + Date.now(),
-          name: String(fd.get('name')).trim(),
-          icon: String(fd.get('icon') || 'star'),
-          color: String(fd.get('color') || '#0E7490'),
+          name,
+          icon: tpl ? tpl.icon : chosenIcon,
+          color: tpl ? tpl.color : chosenColor,
+          tplId: tpl ? tpl.id : null,
           checkIns: {},
         });
-        closeModal(); commit(); toast('已创建自定义模块');
+        closeModal(); commit();
+        toast(tpl ? `已创建「${name}」，并匹配到「${tpl.name}」目标与建议` : '已创建自定义模块');
         return;
       }
 
