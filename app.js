@@ -1,0 +1,3435 @@
+/* ==========================================================================
+   个人智慧平台 · Web 交互层、极光渲染引擎与 11 模块完整视图
+   ========================================================================== */
+(function () {
+  'use strict';
+
+  const D = window.WisdomData;
+  let state = D.loadState();
+  let activeTab = 'today';
+  let reorderMode = false;
+  let activeModal = null; // { type, id }
+  let fitnessTimer = { running: false, seconds: 0, interval: null };
+  let wardrobePhoto = null; // 待录入单品的照片 dataURL
+  let fitnessSearch = { q: '', group: '全部' };
+  let flippedCards = new Set();
+  let petUi = {
+    mood: 'idle', // idle | happy | eating
+    bubble: '',
+    bubbleTimer: null,
+    menuOpen: false,
+    blink: false,
+    dragging: false,
+  };
+  let pomo = { running: false, remaining: 25 * 60, interval: null, zenOpen: false };
+  let rainNoise = { playing: false, src: null, gain: null };
+  let breathState = { active: false, timer: null, phase: 'inhale', label: '准备吸气', cycles: 0 };
+  let fxApi = { burst: () => {}, ripple: () => {} };
+  let audioCtx = null;
+
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+  function esc(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function toast(msg) {
+    const stack = $('#toast-stack');
+    const el = document.createElement('div');
+    el.className = 'toast';
+    el.textContent = msg;
+    stack.appendChild(el);
+    setTimeout(() => {
+      el.style.opacity = '0';
+      el.style.transform = 'translateY(-6px)';
+      el.style.transition = 'all 0.25s ease';
+      setTimeout(() => el.remove(), 260);
+    }, 2400);
+  }
+
+  function commit(reRender = true) {
+    D.saveState(state);
+    if (reRender) renderAll();
+  }
+
+  /* ---------- 轻柔玻璃水滴微音效（纯 Web Audio 合成，零外部资源） ---------- */
+  function playTone(kind = 'pop') {
+    if (!state.soundEnabled) return;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!audioCtx) audioCtx = new AC();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+
+      const now = audioCtx.currentTime;
+      const playNote = (freq, start, dur, vol = 0.045) => {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, start);
+        osc.frequency.exponentialRampToValueAtTime(freq * 1.12, start + dur);
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.linearRampToValueAtTime(vol, start + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(start);
+        osc.stop(start + dur + 0.02);
+      };
+
+      if (kind === 'celebrate') {
+        playNote(587.33, now, 0.14, 0.045); // D5
+        playNote(739.99, now + 0.07, 0.16, 0.045); // F#5
+        playNote(880.0, now + 0.14, 0.24, 0.05); // A5
+      } else if (kind === 'pet') {
+        playNote(659.25, now, 0.12, 0.04);
+        playNote(783.99, now + 0.08, 0.18, 0.04);
+      } else {
+        playNote(523.25, now, 0.09, 0.032);
+      }
+    } catch (_) {}
+  }
+
+  /* ---------- 粒子烟花与极光水波画布 ---------- */
+  function initFxCanvas() {
+    const canvas = $('#fx-canvas');
+    if (!canvas || !canvas.getContext) return;
+    const ctx = canvas.getContext('2d');
+    let w = 0, h = 0, dpr = 1;
+    const particles = [];
+    const ripples = [];
+
+    function resize() {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      w = window.innerWidth;
+      h = window.innerHeight;
+      canvas.width = Math.floor(w * dpr);
+      canvas.height = Math.floor(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    fxApi.burst = (x, y, colors = ['#6b57d6', '#0e7490', '#f472b6', '#34d399', '#fbbf24']) => {
+      const cx = x ?? w * 0.5;
+      const cy = y ?? h * 0.5;
+      for (let i = 0; i < 20; i++) {
+        const ang = (Math.PI * 2 * i) / 20 + (Math.random() - 0.5) * 0.4;
+        const spd = 2.2 + Math.random() * 4.4;
+        particles.push({
+          x: cx,
+          y: cy,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 1.5,
+          r: 2.5 + Math.random() * 3.5,
+          life: 1,
+          decay: 0.02 + Math.random() * 0.015,
+          color: colors[i % colors.length],
+        });
+      }
+    };
+
+    fxApi.ripple = (x, y) => {
+      ripples.push({ x, y, r: 6, maxR: 78, life: 1 });
+    };
+
+    function loop() {
+      ctx.clearRect(0, 0, w, h);
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += 0.14;
+        p.vx *= 0.98;
+        p.life -= p.decay;
+        if (p.life <= 0) { particles.splice(i, 1); continue; }
+        ctx.globalAlpha = Math.max(0, p.life);
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r * p.life, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      for (let i = ripples.length - 1; i >= 0; i--) {
+        const rp = ripples[i];
+        rp.r += (rp.maxR - rp.r) * 0.12;
+        rp.life -= 0.032;
+        if (rp.life <= 0) { ripples.splice(i, 1); continue; }
+        ctx.globalAlpha = Math.max(0, rp.life * 0.35);
+        ctx.strokeStyle = document.body.getAttribute('data-theme') === 'dark' ? '#38bdf8' : '#6b57d6';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(rp.x, rp.y, rp.r, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
+  }
+
+  /* ---------- 图标库（统一圆角线性矢量 SVG） ---------- */
+  const ICONS = {
+    sun: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/></svg>',
+    meal: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2v0a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/></svg>',
+    fitness: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6.5 6.5 11 11"/><path d="m21 21-1-1"/><path d="m3 3 1 1"/><path d="m18 22 4-4"/><path d="m2 6 4-4"/><path d="m3 10 7-7"/><path d="m14 21 7-7"/></svg>',
+    sleep: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/></svg>',
+    heart: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>',
+    pill: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7Z"/><path d="m8.5 8.5 7 7"/></svg>',
+    check: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/></svg>',
+    note: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>',
+    school: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>',
+    shirt: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.38 3.46 16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z"/></svg>',
+    game: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="6" x2="10" y1="12" y2="12"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="15" x2="15.01" y1="13" y2="13"/><line x1="18" x2="18.01" y1="11" y2="11"/><rect width="20" height="12" x="2" y="6" rx="2"/></svg>',
+    water: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2.7C8 7.6 6 11 6 14a6 6 0 0 0 12 0c0-3-2-6.4-6-11.3z"/></svg>',
+    star: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.1 8.3 22 9.3 17 14.1 18.2 21 12 17.7 5.8 21 7 14.1 2 9.3 8.9 8.3 12 2"/></svg>',
+  };
+
+  function iconChipHtml(iconKey, color) {
+    const svg = ICONS[iconKey] || ICONS.star;
+    return `
+      <div class="icon-chip" style="background:linear-gradient(145deg, ${color}24, ${color}3b); color:${color}; --chip-shadow:${color}40;">
+        ${svg}
+      </div>
+    `;
+  }
+
+  function svgRingHtml(pct, color, size = 64, stroke = 6.5, centerTop = '', centerSub = '') {
+    const r = (size - stroke) / 2;
+    const c = 2 * Math.PI * r;
+    const clamped = pct === null ? 0 : Math.max(0, Math.min(1, pct));
+    const offset = c * (1 - clamped);
+    return `
+      <div style="position:relative;width:${size}px;height:${size}px;flex-shrink:0;">
+        <svg class="svg-ring" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
+          <circle class="ring-track" cx="${size / 2}" cy="${size / 2}" r="${r}" stroke-width="${stroke}" />
+          ${clamped > 0 ? `<circle class="ring-fill" cx="${size / 2}" cy="${size / 2}" r="${r}" stroke="${color}" stroke-width="${stroke}" stroke-dasharray="${c}" stroke-dashoffset="${offset}" />` : ''}
+        </svg>
+        <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;">
+          ${centerTop ? `<span style="font-size:${Math.round(size * 0.25)}px;font-weight:800;line-height:1;">${esc(centerTop)}</span>` : ''}
+          ${centerSub ? `<span style="font-size:${Math.round(size * 0.15)}px;color:var(--text-tertiary);margin-top:2px;">${esc(centerSub)}</span>` : ''}
+        </div>
+      </div>
+    `;
+  }
+
+  /* ---------- 极光流体背景 + 鼠标光学视差 ---------- */
+  function initAuroraCanvas() {
+    const canvas = $('#aurora-canvas');
+    const ctx = canvas.getContext('2d');
+    let w = 0, h = 0, dpr = 1;
+    let mx = 0.5, my = 0.5;
+    let tx = 0.5, ty = 0.5;
+
+    function resize() {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      w = window.innerWidth;
+      h = window.innerHeight;
+      canvas.width = Math.floor(w * dpr);
+      canvas.height = Math.floor(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    window.addEventListener('resize', resize);
+    window.addEventListener('pointermove', (e) => {
+      tx = e.clientX / Math.max(1, w);
+      ty = e.clientY / Math.max(1, h);
+
+      // 卡片高光追随光标 + 桌面端轻微 3D 透视倾斜
+      const card = e.target.closest('.glass-card');
+      if (card) {
+        const rect = card.getBoundingClientRect();
+        const lx = e.clientX - rect.left;
+        const ly = e.clientY - rect.top;
+        card.style.setProperty('--mx', `${lx}px`);
+        card.style.setProperty('--my', `${ly}px`);
+        if (card.classList.contains('interactive') && rect.width > 0 && rect.height > 0) {
+          const rx = ((0.5 - ly / rect.height) * 4.2).toFixed(2);
+          const ry = (((lx / rect.width) - 0.5) * 4.2).toFixed(2);
+          card.style.setProperty('--rx', `${rx}deg`);
+          card.style.setProperty('--ry', `${ry}deg`);
+        }
+      }
+
+      // 小智伴生精灵眼珠追随光标
+      const petBody = $('#pet-body');
+      if (petBody && petBody.getBoundingClientRect) {
+        const pr = petBody.getBoundingClientRect();
+        const cx = pr.left + pr.width / 2;
+        const cy = pr.top + pr.height / 2;
+        const dx = Math.max(-3.2, Math.min(3.2, (e.clientX - cx) / 70));
+        const dy = Math.max(-3.0, Math.min(3.0, (e.clientY - cy) / 70));
+        petBody.style.setProperty('--px', `${dx.toFixed(2)}px`);
+        petBody.style.setProperty('--py', `${dy.toFixed(2)}px`);
+      }
+    }, { passive: true });
+
+    document.addEventListener('pointerout', (e) => {
+      const card = e.target.closest && e.target.closest('.glass-card.interactive');
+      if (card && (!e.relatedTarget || !card.contains(e.relatedTarget))) {
+        card.style.setProperty('--rx', '0deg');
+        card.style.setProperty('--ry', '0deg');
+      }
+    }, { passive: true });
+
+    resize();
+
+    // 气象粒子池（雨滴 / 雪花）
+    const weatherParticles = Array.from({ length: 42 }, () => ({
+      x: Math.random() * 1400,
+      y: Math.random() * 900,
+      len: 10 + Math.random() * 14,
+      spd: 2 + Math.random() * 4,
+      r: 1.5 + Math.random() * 2.5,
+    }));
+
+    function draw(ts) {
+      const t = ts * 0.00022;
+      mx += (tx - mx) * 0.04;
+      my += (ty - my) * 0.04;
+
+      const dark = document.body.getAttribute('data-theme') === 'dark';
+      const phase = state.theme === 'auto' ? D.solarPhase() : (dark ? 'night' : 'day');
+      const grad = ctx.createLinearGradient(0, 0, w, h);
+      if (dark || phase === 'night') {
+        grad.addColorStop(0, '#0b1020');
+        grad.addColorStop(0.5, '#101830');
+        grad.addColorStop(1, '#091624');
+      } else if (phase === 'sunset') {
+        grad.addColorStop(0, '#fbf3f2');
+        grad.addColorStop(0.5, '#f7f2fb');
+        grad.addColorStop(1, '#f3f6fb');
+      } else if (phase === 'dawn') {
+        grad.addColorStop(0, '#f4f8fc');
+        grad.addColorStop(0.5, '#faf7f2');
+        grad.addColorStop(1, '#eff7f8');
+      } else {
+        grad.addColorStop(0, '#f3f6fb');
+        grad.addColorStop(0.5, '#f6f7fc');
+        grad.addColorStop(1, '#eef7f9');
+      }
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+
+      const px = (mx - 0.5) * 44;
+      const py = (my - 0.5) * 34;
+
+      const blobs = (dark || phase === 'night')
+        ? [
+            { x: w * (0.15 + 0.07 * Math.sin(t)) + px, y: h * (0.18 + 0.06 * Math.cos(t)) + py, r: Math.max(w, h) * 0.45, color: 'rgba(124, 92, 255, 0.24)' },
+            { x: w * (0.82 + 0.06 * Math.cos(t * 0.8)) - px, y: h * (0.20 + 0.07 * Math.sin(t * 0.9)) + py, r: Math.max(w, h) * 0.42, color: 'rgba(34, 211, 238, 0.18)' },
+            { x: w * (0.22 + 0.05 * Math.sin(t * 0.7 + 2)) + px, y: h * (0.82 + 0.05 * Math.cos(t * 0.6)) - py, r: Math.max(w, h) * 0.44, color: 'rgba(244, 114, 182, 0.14)' },
+            { x: w * (0.78 + 0.06 * Math.cos(t * 0.6 + 1)) - px, y: h * (0.78 + 0.06 * Math.sin(t * 0.7)) - py, r: Math.max(w, h) * 0.44, color: 'rgba(56, 189, 248, 0.18)' },
+          ]
+        : phase === 'sunset'
+        ? [
+            { x: w * (0.15 + 0.06 * Math.sin(t)) + px, y: h * (0.16 + 0.05 * Math.cos(t)) + py, r: Math.max(w, h) * 0.48, color: 'rgba(255, 195, 175, 0.54)' },
+            { x: w * (0.85 + 0.05 * Math.cos(t * 0.8)) - px, y: h * (0.20 + 0.06 * Math.sin(t * 0.8)) + py, r: Math.max(w, h) * 0.44, color: 'rgba(208, 182, 255, 0.48)' },
+            { x: w * (0.18 + 0.05 * Math.sin(t * 0.6 + 2)) + px, y: h * (0.82 + 0.04 * Math.cos(t * 0.6)) - py, r: Math.max(w, h) * 0.42, color: 'rgba(255, 222, 188, 0.45)' },
+            { x: w * (0.78 + 0.05 * Math.sin(t * 0.7 + 1)) - px, y: h * (0.76 + 0.05 * Math.cos(t * 0.7 + 1)) - py, r: Math.max(w, h) * 0.45, color: 'rgba(176, 218, 255, 0.42)' },
+          ]
+        : [
+            { x: w * (0.12 + 0.06 * Math.sin(t)) + px, y: h * (0.14 + 0.05 * Math.cos(t)) + py, r: Math.max(w, h) * 0.46, color: 'rgba(203, 184, 255, 0.52)' },
+            { x: w * (0.86 + 0.05 * Math.cos(t * 0.8)) - px, y: h * (0.18 + 0.06 * Math.sin(t * 0.8)) + py, r: Math.max(w, h) * 0.44, color: 'rgba(169, 239, 232, 0.48)' },
+            { x: w * (0.14 + 0.05 * Math.sin(t * 0.6 + 2)) + px, y: h * (0.84 + 0.04 * Math.cos(t * 0.6)) - py, r: Math.max(w, h) * 0.42, color: 'rgba(255, 211, 194, 0.45)' },
+            { x: w * (0.80 + 0.05 * Math.sin(t * 0.7 + 1)) - px, y: h * (0.78 + 0.05 * Math.cos(t * 0.7 + 1)) - py, r: Math.max(w, h) * 0.45, color: 'rgba(184, 220, 255, 0.48)' },
+          ];
+
+      for (const b of blobs) {
+        const rg = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, b.r);
+        rg.addColorStop(0, b.color);
+        rg.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = rg;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 动态气象微粒子（下雨 / 降雪时轻柔飘落）
+      const cond = state.weather?.condition || '';
+      const isRain = cond.includes('雨') || (state.weather?.precip || 0) >= 60;
+      const isSnow = cond.includes('雪');
+      if (isRain || isSnow) {
+        ctx.save();
+        for (const wp of weatherParticles) {
+          if (isSnow) {
+            wp.y += wp.spd * 0.38;
+            wp.x += Math.sin(ts * 0.001 + wp.y * 0.02) * 0.6;
+            if (wp.y > h) { wp.y = -10; wp.x = Math.random() * w; }
+            ctx.fillStyle = dark ? 'rgba(255,255,255,0.35)' : 'rgba(148,163,184,0.45)';
+            ctx.beginPath();
+            ctx.arc(wp.x % Math.max(1, w), wp.y, wp.r, 0, Math.PI * 2);
+            ctx.fill();
+          } else {
+            wp.y += wp.spd * 2.1;
+            wp.x -= wp.spd * 0.35;
+            if (wp.y > h) { wp.y = -20; wp.x = Math.random() * w; }
+            if (wp.x < 0) wp.x = w;
+            ctx.strokeStyle = dark ? 'rgba(125,211,252,0.22)' : 'rgba(14,116,144,0.16)';
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.moveTo(wp.x % Math.max(1, w), wp.y);
+            ctx.lineTo((wp.x % Math.max(1, w)) - 3, wp.y + wp.len);
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+      }
+
+      requestAnimationFrame(draw);
+    }
+    requestAnimationFrame(draw);
+  }
+
+  /* ---------- 主题与音效按钮同步 ---------- */
+  function applyTheme() {
+    const resolved = D.resolveTheme(state);
+    document.body.setAttribute('data-theme', resolved);
+    $('#theme-icon-sun').classList.toggle('hidden', resolved === 'dark');
+    $('#theme-icon-moon').classList.toggle('hidden', resolved === 'light');
+    const onIco = $('#sound-icon-on');
+    const offIco = $('#sound-icon-off');
+    if (onIco && offIco) {
+      onIco.classList.toggle('hidden', !state.soundEnabled);
+      offIco.classList.toggle('hidden', !!state.soundEnabled);
+    }
+  }
+
+  /* ---------- 首页「今天」渲染 ---------- */
+  function greetingText(hour) {
+    if (hour < 5) return '还没睡';
+    if (hour < 11) return '早上好';
+    if (hour < 13) return '中午好';
+    if (hour < 18) return '下午好';
+    if (hour < 23) return '晚上好';
+    return '夜深了';
+  }
+
+  function renderToday() {
+    const el = $('#view-today');
+    const now = new Date();
+    const today = D.todayKey();
+    const weekdays = ['日', '一', '二', '三', '四', '五', '六'];
+    const wd = weekdays[now.getDay()];
+
+    const pulse = D.computeDailyPulse(state);
+    const aiBrief = D.buildDailyAiBrief(state);
+    const sp = D.buildSleepPlan(state.sleep);
+    const tb = D.buildTaskBrief(state.tasks);
+    const fitLog = state.fitness.logs[today];
+    const mealLog = state.meals.logs[today] || {};
+    const mealDone = [mealLog.breakfast, mealLog.lunch, mealLog.dinner].filter(Boolean).length;
+    const curMood = (state.moods && state.moods[today]) || '';
+    const MOOD_LIST = [
+      { key: 'calm', icon: '😌', label: '平静' },
+      { key: 'energy', icon: '⚡', label: '元气' },
+      { key: 'focus', icon: '🔥', label: '专注' },
+      { key: 'sleepy', icon: '😴', label: '犯困' },
+      { key: 'low', icon: '🌧', label: '低落' },
+    ];
+
+    const nextText = pulse.nextItem
+      ? `${pulse.nextItem.time} · ${pulse.nextItem.title}`
+      : '今日计划已全部收尾，可以安心休息';
+    const nextSub = pulse.nextItem
+      ? pulse.nextItem.subtitle
+      : '喝杯温水，准备睡前放松';
+
+    // 过滤与排序后的模块列表
+    const orderedIds = state.moduleOrder.filter(id => state.enabledModules[id]);
+    const modules = orderedIds
+      .map(id => D.MODULE_REGISTRY.find(m => m.id === id))
+      .filter(Boolean)
+      .filter(m => state.homeFilter === 'all' || m.group === state.homeFilter);
+
+    el.innerHTML = `
+      <div class="hero-grid">
+        <div class="hero-left stagger-item" style="--i:0;">
+          <div class="hero-greeting-row">
+            <button type="button" class="hero-greeting-btn" data-action="edit-name" title="点击修改称呼">
+              <span>${greetingText(now.getHours())}，${esc(state.userName)}</span>
+              <svg style="width:13px;height:13px;opacity:.6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+            </button>
+            <button type="button" class="hero-weather-chip" data-open-modal="weather">
+              <span>${state.weather.temperature}°C · ${esc(state.weather.condition)}</span>
+              <span>· ${esc(state.weather.city)}</span>
+            </button>
+          </div>
+
+          <div class="hero-date-row">
+            <span class="hero-date">${now.getMonth() + 1} 月 ${now.getDate()} 日</span>
+            <span class="hero-weekday">星期${wd}</span>
+            <button type="button" class="mini-chip-btn" data-action="open-poster" title="生成今日玻璃日结海报">✨ 今日复盘</button>
+          </div>
+
+          <div class="mood-strip">
+            <span style="font-size:11.5px;color:var(--text-tertiary);font-weight:600;">今日状态</span>
+            ${MOOD_LIST.map(md => `
+              <button type="button" class="mood-pill ${curMood === md.key ? 'active' : ''}" data-set-mood="${md.key}">
+                <span>${md.icon}</span><span>${md.label}</span>
+              </button>
+            `).join('')}
+          </div>
+
+          <div class="glass-card interactive hero-ai-brief" data-action="go-ai">
+            <div class="ai-spark-badge">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z"/></svg>
+            </div>
+            <div class="hero-ai-text">
+              <div class="hero-ai-label">小智今日早报 · 点击展开对话</div>
+              <div class="hero-ai-msg">${esc(aiBrief)}</div>
+            </div>
+            <svg class="ico" style="color:var(--text-tertiary)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>
+          </div>
+        </div>
+
+        <div class="glass-card pulse-card stagger-item" style="--i:1;">
+          ${svgRingHtml(pulse.pct / 100, '#6b57d6', 92, 8, `${pulse.pct}%`, `${pulse.completed}/${pulse.total} 项`)}
+          <div class="pulse-meta">
+            <div class="pulse-kicker">NEXT UP · 今日下一件事</div>
+            <div class="pulse-next-title">${esc(nextText)}</div>
+            <div class="pulse-next-sub">${esc(nextSub)}</div>
+            <div class="pulse-quick-row">
+              <button type="button" class="mini-chip-btn primary" data-action="quick-add-task">+ 快添待办</button>
+              <button type="button" class="mini-chip-btn" data-open-modal="fitness">开始训练</button>
+              <button type="button" class="mini-chip-btn" data-open-modal="sleep">记睡眠</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 顶部 4 格核心指标条 -->
+      <div class="metric-strip">
+        <div class="glass-card interactive metric-tile stagger-item" style="--i:2;" data-open-modal="sleep">
+          <div class="metric-top-bar" style="background:linear-gradient(90deg,#7E6FA8,#3D6FB5);"></div>
+          <div class="metric-head">
+            <span class="metric-label-wrap"><span class="metric-dot" style="background:#7E6FA8;"></span>昨晚睡眠</span>
+            <span class="metric-action-hint">录入 ›</span>
+          </div>
+          <div class="metric-val-row">
+            <span class="metric-val">${sp.log ? sp.log.hours : '未记'}</span>
+            ${sp.log ? '<span class="metric-unit">小时</span>' : ''}
+          </div>
+          <div class="metric-foot">${sp.log ? `目标 ${sp.target}h · 今晚 ${sp.bedTime}` : '点此滑块记昨晚睡眠'}</div>
+        </div>
+
+        <div class="glass-card interactive metric-tile stagger-item" style="--i:3;" data-open-modal="fitness">
+          <div class="metric-top-bar" style="background:linear-gradient(90deg,#6B9B6E,#0E7490);"></div>
+          <div class="metric-head">
+            <span class="metric-label-wrap"><span class="metric-dot" style="background:#3F7F66;"></span>今日运动</span>
+            <span class="metric-action-hint">计时 ›</span>
+          </div>
+          <div class="metric-val-row">
+            <span class="metric-val">${fitLog?.done ? (fitLog.minutes || 20) : '0'}</span>
+            <span class="metric-unit">分钟</span>
+          </div>
+          <div class="metric-foot">${fitLog?.done ? `已消耗约 ${fitLog.calories || 150} 千卡` : '点此开启训练计时器'}</div>
+        </div>
+
+        <div class="glass-card interactive metric-tile stagger-item" style="--i:4;" data-open-modal="tasks">
+          <div class="metric-top-bar" style="background:linear-gradient(90deg,#C08A52,#B56B66);"></div>
+          <div class="metric-head">
+            <span class="metric-label-wrap"><span class="metric-dot" style="background:#B4733F;"></span>待办事项</span>
+            <span class="metric-action-hint">管理 ›</span>
+          </div>
+          <div class="metric-val-row">
+            <span class="metric-val">${tb.pending.length}</span>
+            <span class="metric-unit">件</span>
+          </div>
+          <div class="metric-foot">${tb.pending.length === 0 ? '今天清空了！' : tb.overload ? '优先保住前 3 件' : '稳步推进中'}</div>
+        </div>
+
+        <div class="glass-card interactive metric-tile stagger-item" style="--i:5;" data-open-modal="meals">
+          <div class="metric-top-bar" style="background:linear-gradient(90deg,#C09358,#C77BC4);"></div>
+          <div class="metric-head">
+            <span class="metric-label-wrap"><span class="metric-dot" style="background:#C09358;"></span>三餐打卡</span>
+            <span class="metric-action-hint">食谱 ›</span>
+          </div>
+          <div class="metric-val-row">
+            <span class="metric-val">${mealDone}</span>
+            <span class="metric-unit">/ 3 餐</span>
+          </div>
+          <div class="metric-foot">${mealDone === 3 ? '三餐记录齐全' : '卡片上可直接点选打卡'}</div>
+        </div>
+      </div>
+
+      <!-- 今日计划时间轴 -->
+      ${renderTimelineSection(pulse.timeline)}
+
+      <!-- Bento 卡片流工具条 -->
+      <div class="today-toolbar">
+        <div class="section-heading">
+          <span>今日卡片仪表盘</span>
+          <span class="count-pill">${modules.length + state.customModules.length} 张</span>
+        </div>
+        <div class="toolbar-pills">
+          <button type="button" class="filter-pill ${state.homeFilter === 'all' ? 'active' : ''}" data-filter="all">全部</button>
+          <button type="button" class="filter-pill ${state.homeFilter === 'health' ? 'active' : ''}" data-filter="health">健康</button>
+          <button type="button" class="filter-pill ${state.homeFilter === 'daily' ? 'active' : ''}" data-filter="daily">日常</button>
+          <button type="button" class="filter-pill ${reorderMode ? 'active' : ''}" data-action="toggle-reorder">${reorderMode ? '完成排序' : '整理顺序'}</button>
+        </div>
+      </div>
+
+      <div class="bento-grid">
+        ${modules.map((m, idx) => renderModuleCard(m, idx)).join('')}
+        ${state.homeFilter === 'all' ? state.customModules.map((cm, i) => renderCustomModuleCard(cm, modules.length + i)).join('') : ''}
+      </div>
+    `;
+  }
+
+  function renderTimelineSection(timeline) {
+    if (!timeline.length) return '';
+    return `
+      <div class="glass-card timeline-card stagger-item" style="--i:6;">
+        <div class="card-header">
+          ${iconChipHtml('check', '#0E7490')}
+          <div class="card-title-group">
+            <div class="card-title">今日计划时间轴</div>
+            <div class="card-subtitle">串联吃药 · 课表 · 待办 · 穿搭 · 建议入睡时间（可直接勾选完成）</div>
+          </div>
+          <span class="soft-tag">${timeline.filter(i => !i.done).length} 项待完成</span>
+        </div>
+        <div class="timeline-list">
+          ${timeline.map((item, idx) => {
+            const nodeCls = item.done ? 'done' : item.overdue ? 'overdue' : item.isNext ? 'now' : '';
+            const isLast = idx === timeline.length - 1;
+            return `
+              <div class="timeline-row">
+                <div class="timeline-time ${item.overdue ? 'overdue' : ''}">${esc(item.time)}</div>
+                <div class="timeline-rail">
+                  <div class="timeline-node ${nodeCls}"></div>
+                  ${isLast ? '' : '<div class="timeline-line"></div>'}
+                </div>
+                <div class="timeline-content">
+                  <div class="timeline-title ${item.done ? 'done' : ''}">
+                    <span class="timeline-tag">${esc(item.kindLabel)}</span>
+                    ${esc(item.title)}
+                  </div>
+                  <div class="timeline-sub ${item.overdue ? 'overdue' : ''}">${esc(item.subtitle)}</div>
+                </div>
+                <div class="timeline-action">
+                  ${item.canToggle ? `
+                    <button type="button" class="check-box ${item.done ? 'checked' : ''}" data-tl-toggle="${item.kind}" data-ref-id="${esc(item.refId)}" title="${item.done ? '取消完成' : '标记完成'}">
+                      ${item.done ? '<svg style="width:12px;height:12px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg>' : ''}
+                    </button>
+                  ` : ''}
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderReorderControls(moduleId) {
+    if (!reorderMode) return '';
+    return `
+      <div class="card-reorder-btns" onclick="event.stopPropagation()">
+        <button type="button" class="order-btn" data-move-module="${moduleId}" data-dir="-1" title="上移">↑</button>
+        <button type="button" class="order-btn" data-move-module="${moduleId}" data-dir="1" title="下移">↓</button>
+      </div>
+    `;
+  }
+
+  function renderWeatherSparkline(hourly) {
+    if (!hourly || !hourly.length) return '';
+    const temps = hourly.map(h => h.temp);
+    const min = Math.min(...temps) - 1;
+    const max = Math.max(...temps) + 1;
+    const W = 220, H = 44;
+    const pts = hourly.map((h, i) => {
+      const x = (i / (hourly.length - 1)) * (W - 20) + 10;
+      const y = H - 10 - ((h.temp - min) / Math.max(1, max - min)) * (H - 18);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    }).join(' ');
+    return `
+      <svg width="100%" viewBox="0 0 ${W} ${H}" style="max-width:240px;display:block;margin-top:8px;">
+        <polyline fill="none" stroke="url(#wGrad)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" points="${pts}" />
+        <defs>
+          <linearGradient id="wGrad" x1="0" x2="1" y1="0" y2="0">
+            <stop offset="0%" stop-color="#5C93B8"/>
+            <stop offset="100%" stop-color="#0E7490"/>
+          </linearGradient>
+        </defs>
+        ${hourly.map((h, i) => {
+          const x = (i / (hourly.length - 1)) * (W - 20) + 10;
+          const y = H - 10 - ((h.temp - min) / Math.max(1, max - min)) * (H - 18);
+          return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.8" fill="#0E7490" />`;
+        }).join('')}
+      </svg>
+    `;
+  }
+
+  function renderModuleCard(m, idx) {
+    const today = D.todayKey();
+    const delayStyle = `--i:${7 + idx};`;
+    const reorderHtml = renderReorderControls(m.id);
+    const links = D.computeSmartLinks(state);
+
+    if (m.id === 'weather') {
+      const w = state.weather;
+      const wa = D.buildWeatherAdvice(w);
+      return `
+        <article class="glass-card interactive module-card ${m.span} stagger-item" style="${delayStyle}" data-open-modal="weather">
+          <div class="card-header">
+            ${iconChipHtml(m.icon, m.color)}
+            <div class="card-title-group">
+              <div class="card-title">天气 · ${esc(w.city)}</div>
+              <div class="card-subtitle">${esc(wa.headline)}</div>
+            </div>
+            ${reorderHtml || '<span class="soft-tag">AQI ' + w.aqi + ' ' + esc(w.aqiCategory) + '</span>'}
+          </div>
+          <div class="weather-body">
+            <div>
+              <div class="stat-row">
+                <span class="stat-big">${w.temperature}°</span>
+                <span class="stat-unit">${esc(w.condition)} · ${w.tempMin}°~${w.tempMax}°</span>
+              </div>
+              <div class="weather-pills">
+                <span class="soft-tag">${wa.umbrella ? '☔ 建议带伞' : '✓ 无需带伞'}</span>
+                <span class="soft-tag">UV ${w.uvIndex}</span>
+                <span class="soft-tag">风速 ${w.windDay}km/h</span>
+              </div>
+              ${renderWeatherSparkline(w.hourly)}
+            </div>
+            <div class="weather-orb" style="color:${m.color};">
+              ${ICONS.sun.replace('class="ico"', 'style="width:34px;height:34px"')}
+            </div>
+          </div>
+        </article>
+      `;
+    }
+
+    if (m.id === 'meals') {
+      const plan = D.MEAL_PLANS[(state.meals.variant || 0) % D.MEAL_PLANS.length];
+      const log = state.meals.logs[today] || {};
+      const doneCount = [log.breakfast, log.lunch, log.dinner].filter(Boolean).length;
+      const flipped = flippedCards.has('meals');
+      return `
+        <div class="flip-wrap ${m.span} stagger-item ${flipped ? 'flipped' : ''}" style="${delayStyle}">
+          <div class="flip-inner">
+            <article class="glass-card interactive module-card flip-face flip-front" data-open-modal="meals">
+              <div class="card-header">
+                ${iconChipHtml(m.icon, m.color)}
+                <div class="card-title-group">
+                  <div class="card-title">吃饭 · ${esc(plan.name)}</div>
+                  <div class="card-subtitle">${doneCount}/3 餐已打卡 · 约 ${plan.totalCalories} 千卡</div>
+                </div>
+                ${reorderHtml || `<div style="display:flex;gap:6px;align-items:center;" onclick="event.stopPropagation()">
+                  <button type="button" class="mini-chip-btn" data-action="cycle-meal">换一套</button>
+                  <button type="button" class="flip-corner-btn" data-flip-card="meals" title="翻面看营养细节">↻</button>
+                </div>`}
+              </div>
+              ${links.mealTip ? `<div class="smart-tip">${esc(links.mealTip)}</div>` : ''}
+              <div class="meal-pills" onclick="event.stopPropagation()">
+                ${[
+                  { key: 'breakfast', label: '早餐', dish: plan.breakfast.dish },
+                  { key: 'lunch', label: '午餐', dish: plan.lunch.dish },
+                  { key: 'dinner', label: '晚餐', dish: plan.dinner.dish },
+                ].map(item => `
+                  <button type="button" class="meal-pill ${log[item.key] ? 'checked' : ''}" data-toggle-meal="${item.key}">
+                    <div class="meal-pill-top">
+                      <span>${item.label}</span>
+                      <span>${log[item.key] ? '✓' : '打卡'}</span>
+                    </div>
+                    <div class="meal-pill-dish">${esc(item.dish)}</div>
+                  </button>
+                `).join('')}
+              </div>
+            </article>
+            <article class="glass-card module-card flip-face flip-back" onclick="event.stopPropagation()">
+              <div class="card-header">
+                ${iconChipHtml(m.icon, m.color)}
+                <div class="card-title-group">
+                  <div class="card-title">${esc(plan.name)} · 热量拆解</div>
+                  <div class="card-subtitle">${esc(plan.tag)}</div>
+                </div>
+                <button type="button" class="flip-corner-btn" data-flip-card="meals" title="翻回正面">↻</button>
+              </div>
+              <div class="detail-section" style="padding:10px 12px;font-size:12px;line-height:1.55;">
+                <div><strong>早 (${plan.breakfast.kcal}kcal)：</strong>${esc(plan.breakfast.dish)}</div>
+                <div><strong>午 (${plan.lunch.kcal}kcal)：</strong>${esc(plan.lunch.dish)}</div>
+                <div><strong>晚 (${plan.dinner.kcal}kcal)：</strong>${esc(plan.dinner.dish)}</div>
+              </div>
+              <button type="button" class="mini-chip-btn" data-open-modal="meals" style="align-self:flex-start;">切换其他食谱方案 ›</button>
+            </article>
+          </div>
+        </div>
+      `;
+    }
+
+    if (m.id === 'fitness') {
+      const plan = D.FITNESS_VARIANTS[(state.fitness.variant || 0) % D.FITNESS_VARIANTS.length];
+      const log = state.fitness.logs[today];
+      const done = !!log?.done;
+      const flipped = flippedCards.has('fitness');
+      return `
+        <div class="flip-wrap ${m.span} stagger-item ${flipped ? 'flipped' : ''}" style="${delayStyle}">
+          <div class="flip-inner">
+            <article class="glass-card interactive module-card flip-face flip-front" data-open-modal="fitness">
+              <div class="card-header">
+                ${iconChipHtml(m.icon, m.color)}
+                <div class="card-title-group">
+                  <div class="card-title">健身</div>
+                  <div class="card-subtitle">${done ? '今日已完成' : `${plan.minutes} 分钟 · ${plan.intensity}强度`}</div>
+                </div>
+                ${reorderHtml || `<button type="button" class="flip-corner-btn" data-flip-card="fitness" onclick="event.stopPropagation()" title="翻面看动作明细">↻</button>`}
+              </div>
+              ${links.fitnessTip ? `<div class="smart-tip">${esc(links.fitnessTip)}</div>` : ''}
+              <div class="ring-flex">
+                <div>
+                  <div style="font-size:19px;font-weight:800;line-height:1.25;">${esc(plan.name)}</div>
+                  <div class="stat-caption">${plan.exercises.length} 个动作 · 预计消耗 ${plan.calories} 千卡</div>
+                </div>
+                ${svgRingHtml(done ? 1 : 0, m.color, 64, 6.5, done ? '100%' : '0%', '完成')}
+              </div>
+              <div class="card-footer-row" onclick="event.stopPropagation()">
+                <button type="button" class="glass-btn ${done ? 'done-pill' : 'accent'}" data-open-modal="fitness">${done ? '✓ 已练完 · 看记录' : '开始训练计时'}</button>
+                <button type="button" class="mini-chip-btn" data-action="cycle-fitness">换方案</button>
+              </div>
+            </article>
+            <article class="glass-card module-card flip-face flip-back" onclick="event.stopPropagation()">
+              <div class="card-header">
+                ${iconChipHtml(m.icon, m.color)}
+                <div class="card-title-group">
+                  <div class="card-title">${esc(plan.name)} · 动作列表</div>
+                  <div class="card-subtitle">先看清动作再开练</div>
+                </div>
+                <button type="button" class="flip-corner-btn" data-flip-card="fitness" title="翻回正面">↻</button>
+              </div>
+              <div style="font-size:12px;line-height:1.5;display:flex;flex-direction:column;gap:4px;">
+                ${plan.exercises.map((ex, i) => `<div>${i + 1}. <strong>${esc(ex.name)}</strong> · ${esc(ex.prescription)}</div>`).join('')}
+              </div>
+              <button type="button" class="glass-btn accent" data-open-modal="fitness" style="align-self:flex-start;">进入计时器 ›</button>
+            </article>
+          </div>
+        </div>
+      `;
+    }
+
+    if (m.id === 'sleep') {
+      const sp = D.buildSleepPlan(state.sleep);
+      const ratio = sp.log ? sp.log.hours / sp.target : null;
+      const pctStr = ratio === null ? null : `${Math.min(100, Math.round(ratio * 100))}%`;
+      const flipped = flippedCards.has('sleep');
+      return `
+        <div class="flip-wrap ${m.span} stagger-item ${flipped ? 'flipped' : ''}" style="${delayStyle}">
+          <div class="flip-inner">
+            <article class="glass-card interactive module-card flip-face flip-front" data-open-modal="sleep">
+              <div class="card-header">
+                ${iconChipHtml(m.icon, m.color)}
+                <div class="card-title-group">
+                  <div class="card-title">睡眠</div>
+                  <div class="card-subtitle">今晚建议 ${sp.bedTime} 上床${sp.advancedMinutes ? `（提前 ${sp.advancedMinutes} 分钟）` : ''}</div>
+                </div>
+                ${reorderHtml || `<button type="button" class="flip-corner-btn" data-flip-card="sleep" onclick="event.stopPropagation()" title="翻面看睡前仪式">↻</button>`}
+              </div>
+              <div class="ring-flex">
+                <div>
+                  ${sp.log
+                    ? `<div class="stat-row"><span class="stat-big">${sp.log.hours}</span><span class="stat-unit">小时</span></div>
+                       <div class="stat-caption">${sp.blockStart} 起降刺激：${esc(sp.ritual.actions[0])}</div>`
+                    : `<div style="font-size:16px;font-weight:700;">昨晚还没记录</div>
+                       <div class="stat-caption">记一次才好算达标率与补休建议</div>`
+                  }
+                </div>
+                ${svgRingHtml(ratio, m.color, 64, 6.5, pctStr, ratio === null ? '未记' : '达标')}
+              </div>
+              <div class="card-footer-row">
+                <span style="font-size:12px;font-weight:650;color:var(--accent);">${sp.napNote ? esc(sp.napNote) : '调整昨晚时长与睡前仪式 ›'}</span>
+              </div>
+            </article>
+            <article class="glass-card module-card flip-face flip-back" onclick="event.stopPropagation()">
+              <div class="card-header">
+                ${iconChipHtml(m.icon, m.color)}
+                <div class="card-title-group">
+                  <div class="card-title">${esc(sp.ritual.label)}</div>
+                  <div class="card-subtitle">${sp.blockStart} 开始执行</div>
+                </div>
+                <button type="button" class="flip-corner-btn" data-flip-card="sleep" title="翻回正面">↻</button>
+              </div>
+              <div style="font-size:12.5px;line-height:1.6;">
+                ${sp.ritual.actions.map((a, i) => `<div>${i + 1}. ${esc(a)}</div>`).join('')}
+              </div>
+              <div style="display:flex;gap:8px;">
+                <button type="button" class="mini-chip-btn" data-action="cycle-sleep-ritual">换仪式</button>
+                <button type="button" class="mini-chip-btn primary" data-open-modal="sleep">记睡眠</button>
+              </div>
+            </article>
+          </div>
+        </div>
+      `;
+    }
+
+    if (m.id === 'tasks') {
+      const tb = D.buildTaskBrief(state.tasks);
+      return `
+        <article class="glass-card interactive module-card ${m.span} stagger-item" style="${delayStyle}" data-open-modal="tasks">
+          <div class="card-header">
+            ${iconChipHtml(m.icon, m.color)}
+            <div class="card-title-group">
+              <div class="card-title">事项</div>
+              <div class="card-subtitle">${esc(tb.headline)}（支持拖给小智）</div>
+            </div>
+            ${reorderHtml || `<button type="button" class="mini-chip-btn" data-action="quick-add-task" onclick="event.stopPropagation()">+ 新增</button>`}
+          </div>
+          ${tb.pending.length === 0
+            ? '<div class="stat-caption">今天待办都清空啦，去享受轻松时光吧。</div>'
+            : `<div class="check-list" onclick="event.stopPropagation()">
+                ${tb.mustDo.map(t => `
+                  <div class="check-row" draggable="true" data-drag-text="${esc(t.title)}" data-toggle-task="${t.id}">
+                    <button type="button" class="check-box ${t.done ? 'checked' : ''}"></button>
+                    <span class="check-label ${t.done ? 'done' : ''}">${esc(t.title)}</span>
+                    <span class="check-meta ${t.priority === 1 ? 'soon' : ''}">${t.priority === 1 ? '高优' : t.category === 'work' ? '工作' : '生活'}</span>
+                  </div>
+                `).join('')}
+              </div>`
+          }
+        </article>
+      `;
+    }
+
+    if (m.id === 'medicine') {
+      const meds = state.medicines;
+      const takenCount = meds.filter(x => x.takenDates?.[today]).length;
+      const remaining = meds.length - takenCount;
+      return `
+        <article class="glass-card interactive module-card ${m.span} stagger-item" style="${delayStyle}" data-open-modal="medicine">
+          <div class="card-header">
+            ${iconChipHtml(m.icon, m.color)}
+            <div class="card-title-group">
+              <div class="card-title">吃药</div>
+              <div class="card-subtitle">${meds.length ? `${takenCount}/${meds.length} 已吃` : '暂无常备药'}</div>
+            </div>
+            ${reorderHtml || `<span class="soft-tag">${remaining === 0 ? '今日全服完' : `还剩 ${remaining} 次`}</span>`}
+          </div>
+          ${meds.length === 0
+            ? '<div class="stat-caption">今天无需服药 · 点此添加常备药或营养补剂</div>'
+            : `<div class="check-list" onclick="event.stopPropagation()">
+                ${meds.map(med => {
+                  const taken = !!(med.takenDates && med.takenDates[today]);
+                  return `
+                    <div class="check-row" data-toggle-med="${med.id}">
+                      <button type="button" class="check-box ${taken ? 'checked' : ''}">${taken ? '<svg style="width:12px;height:12px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg>' : ''}</button>
+                      <span class="check-label ${taken ? 'done' : ''}">${esc(med.name)} · ${esc(med.dose)}</span>
+                      <span class="check-meta">${esc(med.time)}</span>
+                    </div>
+                  `;
+                }).join('')}
+              </div>`
+          }
+        </article>
+      `;
+    }
+
+    if (m.id === 'wardrobe') {
+      const wp = D.buildWardrobePlan(state);
+      const flipped = flippedCards.has('wardrobe');
+      return `
+        <div class="flip-wrap ${m.span} stagger-item ${flipped ? 'flipped' : ''}" style="${delayStyle}">
+          <div class="flip-inner">
+            <article class="glass-card interactive module-card flip-face flip-front" data-open-modal="wardrobe">
+              <div class="card-header">
+                ${iconChipHtml(m.icon, m.color)}
+                <div class="card-title-group">
+                  <div class="card-title">衣品穿搭</div>
+                  <div class="card-subtitle">体感 ${wp.feelsLike}°C${wp.rainy ? ' · 有雨' : ''}</div>
+                </div>
+                ${reorderHtml || `<div style="display:flex;gap:6px;align-items:center;" onclick="event.stopPropagation()">
+                  <button type="button" class="mini-chip-btn" data-action="cycle-outfit">换一套</button>
+                  <button type="button" class="flip-corner-btn" data-flip-card="wardrobe" title="翻面看降温预警">↻</button>
+                </div>`}
+              </div>
+              ${links.wardrobeTip ? `<div class="smart-tip">${esc(links.wardrobeTip)}</div>` : ''}
+              <div class="outfit-row">
+                ${wp.pieces.length === 0
+                  ? '<div class="stat-caption">22℃左右：薄长袖 + 外套即可 · 点此录入衣橱单品</div>'
+                  : wp.pieces.map(p => `
+                      <div class="outfit-piece">
+                        <span class="outfit-swatch" style="background:${esc(p.colorHex || '#ddd')};"></span>
+                        <div>
+                          <div class="outfit-name">${esc(p.name)}</div>
+                          <div class="outfit-meta">${esc(p.color)} · 保暖度 ${p.warmth}/5</div>
+                        </div>
+                      </div>
+                    `).join('')
+                }
+              </div>
+              <div class="stat-caption" style="margin-top:0;">${esc(wp.reason)}</div>
+            </article>
+            <article class="glass-card module-card flip-face flip-back" onclick="event.stopPropagation()">
+              <div class="card-header">
+                ${iconChipHtml(m.icon, m.color)}
+                <div class="card-title-group">
+                  <div class="card-title">明日预判与衣橱提醒</div>
+                  <div class="card-subtitle">提前一晚帮你备好明早衣服</div>
+                </div>
+                <button type="button" class="flip-corner-btn" data-flip-card="wardrobe" title="翻回正面">↻</button>
+              </div>
+              <div class="detail-section" style="padding:10px 12px;font-size:12.5px;line-height:1.5;">
+                ${links.wardrobeTip ? `<div style="color:var(--warning);font-weight:650;margin-bottom:4px;">${esc(links.wardrobeTip)}</div>` : ''}
+                <div>明早建议：${esc(state.weather.forecast?.[1]?.text || '多云')}（${state.weather.forecast?.[1]?.min ?? 14}°~${state.weather.forecast?.[1]?.max ?? 24}°C），按同款或加薄外搭准备即可。</div>
+              </div>
+              <button type="button" class="mini-chip-btn primary" data-open-modal="wardrobe" style="align-self:flex-start;">管理我的衣橱 (${state.wardrobe.items.length}) ›</button>
+            </article>
+          </div>
+        </div>
+      `;
+    }
+
+    if (m.id === 'work') {
+      const wp = D.buildWorkPlan(state.work);
+      return `
+        <article class="glass-card interactive module-card ${m.span} stagger-item" style="${delayStyle}" data-open-modal="work">
+          <div class="card-header">
+            ${iconChipHtml(m.icon, m.color)}
+            <div class="card-title-group">
+              <div class="card-title">课表</div>
+              <div class="card-subtitle">第 ${wp.weekNumber} 周 · ${wp.todaySlots.length ? `今日 ${wp.todaySlots.length} 节` : '今日无课'}</div>
+            </div>
+            ${reorderHtml}
+          </div>
+          <div style="font-size:14.5px;font-weight:700;line-height:1.45;">${esc(wp.headline)}</div>
+          ${wp.todaySlots.length ? `
+            <div class="weather-pills">
+              ${wp.todaySlots.map(s => `<span class="soft-tag">${esc(s.startStr)} ${esc(s.name)}</span>`).join('')}
+            </div>
+          ` : ''}
+        </article>
+      `;
+    }
+
+    if (m.id === 'period') {
+      const pp = D.buildPeriodPlan(state.period);
+      return `
+        <article class="glass-card interactive module-card ${m.span} stagger-item" style="${delayStyle}" data-open-modal="period">
+          <div class="card-header">
+            ${iconChipHtml(m.icon, m.color)}
+            <div class="card-title-group">
+              <div class="card-title">生理期</div>
+              <div class="card-subtitle">${pp.hasData ? `${pp.phaseLabel} · 周期第 ${pp.cycleDay} 天` : '未记录周期'}</div>
+            </div>
+            ${reorderHtml}
+          </div>
+          <div class="stat-row">
+            <span class="stat-big">${pp.hasData ? pp.cycleDay : '--'}</span>
+            ${pp.hasData ? '<span class="stat-unit">天</span>' : ''}
+          </div>
+          <div class="stat-caption">${esc(pp.headline)}</div>
+        </article>
+      `;
+    }
+
+    if (m.id === 'memo') {
+      const latest = [...state.memos].sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0))[0];
+      const detected = latest ? D.detectMemoTime(latest.content) : null;
+      return `
+        <article class="glass-card interactive module-card ${m.span} stagger-item" style="${delayStyle}" data-open-modal="memo">
+          <div class="card-header">
+            ${iconChipHtml(m.icon, m.color)}
+            <div class="card-title-group">
+              <div class="card-title">备忘录</div>
+              <div class="card-subtitle">共 ${state.memos.length} 条${latest?.pinned ? ' · 已置顶' : ''}</div>
+            </div>
+            ${reorderHtml}
+          </div>
+          ${latest
+            ? `<div>
+                <div style="font-size:15px;font-weight:700;margin-bottom:4px;">${esc(latest.title || '(无标题)')}</div>
+                <div class="stat-caption" style="margin-top:0;">${esc(latest.content)}</div>
+              </div>
+              ${detected ? `<div class="card-footer-row" onclick="event.stopPropagation()">
+                <button type="button" class="mini-chip-btn primary" data-memo-to-task="${latest.id}">识别到「${esc(detected.label)}」→ 建为事项</button>
+              </div>` : ''}`
+            : '<div class="stat-caption">随手记下想法，含时间词会自动提示转为待办。</div>'
+          }
+        </article>
+      `;
+    }
+
+    // entertainment
+    const entLog = state.entertainment.logs[today];
+    const pick = D.LEISURE_PICKS[new Date().getDate() % D.LEISURE_PICKS.length];
+    return `
+      <article class="glass-card interactive module-card ${m.span} stagger-item" style="${delayStyle}" data-open-modal="entertainment">
+        <div class="card-header">
+          ${iconChipHtml(m.icon, m.color)}
+          <div class="card-title-group">
+            <div class="card-title">娱乐 · 放松建议</div>
+            <div class="card-subtitle">${entLog ? '今日已记录' : '给自己留一段不内耗的休息'}</div>
+          </div>
+          ${reorderHtml}
+        </div>
+        <div style="font-size:16px;font-weight:750;">${entLog ? `今天：${esc(entLog.activity)}` : `${esc(pick.name)}（${pick.minutes} 分钟）`}</div>
+        <div class="stat-caption" style="margin-top:0;">${entLog ? esc(entLog.note || '放松得不错') : esc(pick.mood)}</div>
+      </article>
+    `;
+  }
+
+  function renderCustomModuleCard(cm, idx) {
+    const today = D.todayKey();
+    const done = !!(cm.checkIns && cm.checkIns[today]);
+    return `
+      <article class="glass-card interactive module-card span-6 stagger-item" style="--i:${7 + idx};" data-open-modal="custom:${cm.id}">
+        <div class="card-header">
+          ${iconChipHtml(cm.icon || 'star', cm.color || '#0E7490')}
+          <div class="card-title-group">
+            <div class="card-title">${esc(cm.name)}</div>
+            <div class="card-subtitle">${done ? '今日已打卡' : '自定义打卡模块'}</div>
+          </div>
+          <button type="button" class="glass-btn ${done ? 'done-pill' : 'accent'}" data-toggle-custom="${cm.id}" onclick="event.stopPropagation()">${done ? '✓ 已打卡' : '打卡'}</button>
+        </div>
+      </article>
+    `;
+  }
+
+  /* ---------- 小智 AI 页面 ---------- */
+  function renderAiPage() {
+    const el = $('#view-ai');
+    const cfg = state.aiConfig;
+    const digest = D.buildContextDigest(state);
+
+    el.innerHTML = `
+      <div class="ai-layout">
+        <aside class="glass-card ai-side stagger-item" style="--i:0;">
+          <div class="card-header">
+            ${iconChipHtml('star', '#6B57D6')}
+            <div class="card-title-group">
+              <div class="card-title">${esc(cfg.assistantName)} · ${cfg.mode === 'local' ? '纯本地模式' : '云端模型'}</div>
+              <div class="card-subtitle">${cfg.mode === 'local' ? '不联网 · 零费用 · 不编造' : esc(cfg.model)}</div>
+            </div>
+          </div>
+
+          <div class="detail-section">
+            <h4>小智当前可见的今日上下文</h4>
+            <pre style="margin:0;white-space:pre-wrap;font-size:11.5px;line-height:1.55;color:var(--text-secondary);font-family:inherit;">${esc(digest)}</pre>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:7px;">
+            <span style="font-size:12px;font-weight:700;color:var(--text-secondary);">点一下试试提问：</span>
+            ${['我昨晚睡得怎么样？', '今天还有哪些待办和课程？', '今天出门穿什么合适？', '痛经怎么缓解？', '熬夜之后怎么恢复？'].map(q => `
+              <button type="button" class="mini-chip-btn" style="justify-content:flex-start;padding:8px 12px;" data-ai-prompt="${esc(q)}">${esc(q)}</button>
+            `).join('')}
+          </div>
+
+          <button type="button" class="glass-btn" data-action="go-settings">配置云端 Key 与隐私开关 ›</button>
+        </aside>
+
+        <div class="glass-card ai-chat-card stagger-item" style="--i:1;">
+          <div class="ai-chat-head">
+            <div>
+              <div style="font-size:15px;font-weight:750;">与 ${esc(cfg.assistantName)} 对话</div>
+              <div style="font-size:11.5px;color:var(--text-tertiary);">回答会标明信息来源：你的数据 / 本地常识 / 建议就医</div>
+            </div>
+            <button type="button" class="mini-chip-btn" data-action="clear-ai">清空记录</button>
+          </div>
+
+          <div class="ai-messages" id="ai-messages-box">
+            ${state.aiMessages.map(msg => `
+              <div class="msg-row ${msg.role}">
+                ${msg.badge ? `<span class="msg-badge ${msg.emergency ? 'emergency' : ''}">${esc(msg.badge)}</span>` : ''}
+                <div class="msg-bubble">${esc(msg.content)}</div>
+              </div>
+            `).join('')}
+          </div>
+
+          <form class="ai-input-bar" id="ai-chat-form">
+            <input type="text" class="glass-input" id="ai-chat-input" placeholder="问我今天安排、作息建议，或任何生活问题…" autocomplete="off" />
+            <button type="submit" class="glass-btn accent" style="flex-shrink:0;padding:10px 18px;">发送</button>
+          </form>
+        </div>
+      </div>
+    `;
+
+    const box = $('#ai-messages-box');
+    if (box) box.scrollTop = box.scrollHeight;
+  }
+
+  async function sendAiMessage(text) {
+    const q = (text || '').trim();
+    if (!q) return;
+    state.aiMessages.push({
+      id: 'u_' + Date.now(),
+      role: 'user',
+      content: q,
+      createdAt: new Date().toISOString(),
+    });
+    commit();
+
+    const cfg = state.aiConfig;
+    let reply;
+    if (cfg.mode === 'cloud' && cfg.apiKey.trim()) {
+      try {
+        const endpoint = cfg.baseUrl.replace(/\/+$/, '') + '/chat/completions';
+        const sysPrompt = `你是个人智慧平台的生活助手「${cfg.assistantName}」，回答简洁温暖、可照做。` +
+          (cfg.includeContext ? `\n用户今日本地生活摘要：\n${D.buildContextDigest(state)}` : '');
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${cfg.apiKey.trim()}` },
+          body: JSON.stringify({
+            model: cfg.model || 'deepseek-chat',
+            temperature: 0.7,
+            max_tokens: 700,
+            messages: [
+              { role: 'system', content: sysPrompt },
+              ...state.aiMessages.slice(-8).map(m => ({ role: m.role, content: m.content })),
+            ],
+          }),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const json = await res.json();
+        const content = json.choices?.[0]?.message?.content?.trim() || '云端模型未返回有效内容';
+        reply = { badge: `云端 · ${cfg.model}`, text: content };
+      } catch (err) {
+        const localFallback = D.answerLocalBrain(q, state);
+        reply = {
+          badge: `云端失败已转本地`,
+          text: `云端请求出错（${err.message}），已为你切换本地引擎：\n\n${localFallback.text}`,
+        };
+      }
+    } else {
+      reply = D.answerLocalBrain(q, state);
+    }
+
+    state.aiMessages.push({
+      id: 'a_' + Date.now(),
+      role: 'assistant',
+      badge: reply.badge,
+      emergency: !!reply.emergency,
+      content: reply.text,
+      createdAt: new Date().toISOString(),
+    });
+    commit();
+  }
+
+  /* ---------- 模块管理页 ---------- */
+  function renderModulesPage() {
+    const el = $('#view-modules');
+    const ordered = state.moduleOrder.map(id => D.MODULE_REGISTRY.find(m => m.id === id)).filter(Boolean);
+
+    el.innerHTML = `
+      <div class="page-title-block">
+        <h1>模块管理</h1>
+        <p>关闭模块只会把它从「今天」首页隐藏，所有历史数据都会安全保留。</p>
+      </div>
+
+      <div class="section-heading" style="margin-bottom:10px;">
+        <span>内置模块 (${ordered.filter(m => state.enabledModules[m.id]).length} / ${ordered.length} 已启用)</span>
+      </div>
+      <div class="glass-card setting-list stagger-item" style="--i:0;margin-bottom:22px;">
+        ${ordered.map(m => {
+          const on = !!state.enabledModules[m.id];
+          return `
+            <div class="setting-row">
+              ${iconChipHtml(m.icon, m.color)}
+              <div class="setting-text">
+                <div class="setting-title">${esc(m.name)}</div>
+                <div class="setting-sub">${m.group === 'health' ? '健康分组' : '日常分组'} · ${on ? '已在首页显示' : '已关闭'}</div>
+              </div>
+              <button type="button" class="order-btn" data-move-module="${m.id}" data-dir="-1" title="上移">↑</button>
+              <button type="button" class="order-btn" data-move-module="${m.id}" data-dir="1" title="下移">↓</button>
+              <button type="button" class="glass-switch ${on ? 'on' : ''}" data-toggle-module="${m.id}" aria-label="开关${esc(m.name)}"></button>
+            </div>
+          `;
+        }).join('')}
+      </div>
+
+      <div class="section-heading" style="justify-content:space-between;margin-bottom:10px;">
+        <span>自定义打卡模块</span>
+        <button type="button" class="mini-chip-btn primary" data-action="new-custom-module">+ 新建自定义模块</button>
+      </div>
+      <div class="glass-card setting-list stagger-item" style="--i:1;">
+        ${state.customModules.length === 0
+          ? '<div class="setting-row"><div class="setting-sub">还没有自定义模块，点右上角「+ 新建」可追踪喝水、背单词、冥想等任何习惯。</div></div>'
+          : state.customModules.map(cm => {
+              const today = D.todayKey();
+              const done = !!(cm.checkIns && cm.checkIns[today]);
+              const last14 = Array.from({ length: 14 }, (_, k) => D.addDaysKey(k - 13));
+              return `
+                <div class="setting-row clickable" data-open-modal="custom:${cm.id}">
+                  ${iconChipHtml(cm.icon || 'star', cm.color || '#0E7490')}
+                  <div class="setting-text">
+                    <div class="setting-title">${esc(cm.name)}</div>
+                    <div class="heatmap-row" style="margin-top:6px;">
+                      ${last14.map(dk => `<span class="heat-cell ${cm.checkIns?.[dk] ? 'on' : ''}" title="${dk}"></span>`).join('')}
+                    </div>
+                  </div>
+                  <button type="button" class="glass-btn ${done ? 'done-pill' : 'accent'}" data-toggle-custom="${cm.id}" onclick="event.stopPropagation()">${done ? '✓ 已打卡' : '打卡'}</button>
+                </div>
+              `;
+            }).join('')
+        }
+      </div>
+    `;
+  }
+
+  /* ---------- 我的 / 设置页 ---------- */
+  function renderSettingsPage() {
+    const el = $('#view-settings');
+    const cfg = state.aiConfig;
+
+    el.innerHTML = `
+      <div class="page-title-block">
+        <h1>我的</h1>
+        <p>数据只存在这台设备的浏览器本地。想换设备或防丢，随时导出一份加密备份带走。</p>
+      </div>
+
+      <div class="section-heading" style="margin-bottom:10px;">偏好与助手</div>
+      <div class="glass-card setting-list stagger-item" style="--i:0;margin-bottom:18px;">
+        <div class="setting-row clickable" data-action="edit-name">
+          ${iconChipHtml('star', '#6B57D6')}
+          <div class="setting-text">
+            <div class="setting-title">首页称呼</div>
+            <div class="setting-sub">当前显示：${esc(state.userName)}</div>
+          </div>
+          <span class="soft-tag">修改</span>
+        </div>
+        <div class="setting-row clickable" data-action="toggle-theme">
+          ${iconChipHtml('sleep', '#0E7490')}
+          <div class="setting-text">
+            <div class="setting-title">极光视觉主题</div>
+            <div class="setting-sub">${state.theme === 'auto' ? '昼夜自动流转（清晨/日间/日落/深夜）' : state.theme === 'dark' ? '深空极光玻璃（常驻夜间）' : '浅色液态玻璃（常驻日间）'}</div>
+          </div>
+          <span class="soft-tag">${state.theme === 'auto' ? '自动' : state.theme === 'dark' ? '夜间' : '日间'}</span>
+        </div>
+        <div class="setting-row clickable" data-action="toggle-notify">
+          ${iconChipHtml('pill', '#B56B66')}
+          <div class="setting-text">
+            <div class="setting-title">浏览器桌面系统提醒</div>
+            <div class="setting-sub">${state.notificationsEnabled ? '已授权 · 专注结束或重要节点弹出系统通知' : '点击申请系统通知权限'}</div>
+          </div>
+          <button type="button" class="glass-switch ${state.notificationsEnabled ? 'on' : ''}"></button>
+        </div>
+        <div class="setting-row clickable" data-open-modal="ai-settings">
+          ${iconChipHtml('sun', '#0E7490')}
+          <div class="setting-text">
+            <div class="setting-title">AI 助手「${esc(cfg.assistantName)}」设置</div>
+            <div class="setting-sub">${cfg.mode === 'local' ? '纯本地常识库（不联网）' : `云端模式 · ${esc(cfg.model)}`} · 生理期共享：${cfg.includePeriod ? '开' : '关'}</div>
+          </div>
+          <span class="soft-tag">配置 ›</span>
+        </div>
+      </div>
+
+      <div class="section-heading" style="margin-bottom:10px;">数据备份与恢复</div>
+      <div class="glass-card setting-list stagger-item" style="--i:1;margin-bottom:18px;">
+        <div class="setting-row clickable" data-open-modal="export-backup">
+          ${iconChipHtml('check', '#4A78C2')}
+          <div class="setting-text">
+            <div class="setting-title">导出备份文件</div>
+            <div class="setting-sub">支持 PBKDF2 + AES-GCM 高强度口令加密导出，也可导明文 JSON</div>
+          </div>
+          <span class="soft-tag">导出 ›</span>
+        </div>
+        <div class="setting-row clickable" data-action="trigger-import">
+          ${iconChipHtml('note', '#C77B3F')}
+          <div class="setting-text">
+            <div class="setting-title">从备份文件恢复</div>
+            <div class="setting-sub">支持 .wplat 加密包或 .json 明文包（会覆盖当前本地数据）</div>
+          </div>
+          <span class="soft-tag">选择文件</span>
+        </div>
+        <div class="setting-row clickable" data-open-modal="demo-options">
+          ${iconChipHtml('game', '#8A6BA8')}
+          <div class="setting-text">
+            <div class="setting-title">演示数据与重置</div>
+            <div class="setting-sub">一键恢复完整演示数据，或清空全部记录从零开始</div>
+          </div>
+          <span class="soft-tag">管理 ›</span>
+        </div>
+      </div>
+
+      <div class="glass-card stagger-item" style="--i:2;padding:18px 20px;">
+        <div style="font-size:14px;font-weight:700;margin-bottom:6px;">关于备份加密与隐私边界</div>
+        <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.6;">
+          • 你的睡眠、服药、生理期与备忘数据仅存储在当前浏览器 <code>localStorage</code> 中，不经过任何第三方中转服务器。<br/>
+          • 使用加密备份时，口令只用于本地衍生 AES-GCM 密钥，<strong>平台不存口令，丢失后无法找回</strong>。<br/>
+          • 云端大模型模式下，生理期数据默认<strong>不加入</strong>上下文，必须由你手动开启。
+        </div>
+      </div>
+    `;
+  }
+
+  /* ---------- 模块详情抽屉 Modal ---------- */
+  function openModal(type) {
+    activeModal = type;
+    $('#modal-backdrop').classList.remove('hidden');
+    renderModalContent();
+  }
+
+  function closeModal() {
+    activeModal = null;
+    $('#modal-backdrop').classList.add('hidden');
+    if (fitnessTimer.interval) {
+      clearInterval(fitnessTimer.interval);
+      fitnessTimer.interval = null;
+      fitnessTimer.running = false;
+    }
+  }
+
+  function renderModalContent() {
+    if (!activeModal) return;
+    const titleWrap = $('#modal-title-wrap');
+    const body = $('#modal-body');
+    const today = D.todayKey();
+
+    if (activeModal === 'weather') {
+      const w = state.weather;
+      const wa = D.buildWeatherAdvice(w);
+      titleWrap.innerHTML = `${iconChipHtml('sun', '#5C93B8')}<div><div style="font-size:16px;font-weight:750;">天气详情</div><div style="font-size:12px;color:var(--text-secondary);">${esc(w.city)}</div></div>`;
+      body.innerHTML = `
+        <div class="detail-section">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px;">
+            <h4 style="margin:0;">今日建议结论</h4>
+            <button type="button" class="mini-chip-btn primary" data-action="sync-real-weather">📍 定位同步真实天气</button>
+          </div>
+          <div style="font-size:15px;font-weight:700;margin-bottom:8px;">${esc(wa.headline)}</div>
+          <div class="weather-pills">
+            <span class="soft-tag">${wa.sun}</span>
+            <span class="soft-tag">空气质量 ${w.aqi}（${esc(w.aqiCategory)}）</span>
+          </div>
+        </div>
+        <div class="detail-section">
+          <h4>未来几日预报</h4>
+          ${w.forecast.map(f => `
+            <div style="display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--glass-hairline);font-size:13px;">
+              <strong>${esc(f.day)}</strong>
+              <span>${esc(f.text)} · 降水 ${f.precip}%</span>
+              <span>${f.min}° ~ ${f.max}°C</span>
+            </div>
+          `).join('')}
+        </div>
+        <form id="weather-edit-form" class="detail-section">
+          <h4>手动更新所在城市或实况</h4>
+          <div class="form-grid">
+            <div><label class="field-label">城市</label><input class="glass-input" name="city" value="${esc(w.city)}" /></div>
+            <div><label class="field-label">天气状况</label><input class="glass-input" name="condition" value="${esc(w.condition)}" /></div>
+            <div><label class="field-label">当前气温 (°C)</label><input class="glass-input" type="number" name="temp" value="${w.temperature}" /></div>
+            <div><label class="field-label">降水概率 (%)</label><input class="glass-input" type="number" name="precip" value="${w.precip}" /></div>
+          </div>
+          <button type="submit" class="glass-btn accent" style="margin-top:12px;">保存实况并重算穿搭</button>
+        </form>
+      `;
+      return;
+    }
+
+    if (activeModal === 'meals') {
+      const log = state.meals.logs[today] || {};
+      const plan = D.MEAL_PLANS[(state.meals.variant || 0) % D.MEAL_PLANS.length];
+      titleWrap.innerHTML = `${iconChipHtml('meal', '#C09358')}<div><div style="font-size:16px;font-weight:750;">吃饭 · 食谱与打卡</div><div style="font-size:12px;color:var(--text-secondary);">${esc(plan.name)}</div></div>`;
+      body.innerHTML = `
+        <div class="detail-section">
+          <h4>切换饮食方案</h4>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;">
+            ${D.MEAL_PLANS.map((p, i) => `
+              <button type="button" class="filter-pill ${state.meals.variant % D.MEAL_PLANS.length === i ? 'active' : ''}" data-set-meal-variant="${i}">${esc(p.name)}</button>
+            `).join('')}
+          </div>
+        </div>
+        <div class="detail-section">
+          <h4>${esc(plan.name)}（${plan.totalCalories} 千卡 · ${esc(plan.tag)}）</h4>
+          <div class="meal-pills" style="margin-top:10px;">
+            ${[
+              { key: 'breakfast', label: '早餐', item: plan.breakfast },
+              { key: 'lunch', label: '午餐', item: plan.lunch },
+              { key: 'dinner', label: '晚餐', item: plan.dinner },
+            ].map(m => `
+              <button type="button" class="meal-pill ${log[m.key] ? 'checked' : ''}" data-toggle-meal="${m.key}">
+                <div class="meal-pill-top"><span>${m.label} · ${m.item.kcal}kcal</span><span>${log[m.key] ? '✓ 已吃' : '点我打卡'}</span></div>
+                <div class="meal-pill-dish" style="white-space:normal;">${esc(m.item.dish)}</div>
+              </button>
+            `).join('')}
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    if (activeModal === 'fitness') {
+      const plan = D.FITNESS_VARIANTS[(state.fitness.variant || 0) % D.FITNESS_VARIANTS.length];
+      const log = state.fitness.logs[today];
+      const mins = String(Math.floor(fitnessTimer.seconds / 60)).padStart(2, '0');
+      const secs = String(fitnessTimer.seconds % 60).padStart(2, '0');
+      const fitChart = [];
+      for (let i = 6; i >= 0; i--) {
+        const dk = D.addDaysKey(-i);
+        const lg = state.fitness.logs[dk];
+        fitChart.push({ label: dk.slice(5), value: lg ? (lg.minutes || 0) : 0 });
+      }
+      const fitQ = (fitnessSearch.q || '').trim().toLowerCase();
+      const fitGroup = fitnessSearch.group || '全部';
+      const fitMatches = D.FITNESS_LIBRARY.filter(ex => {
+        const okGroup = fitGroup === '全部' || ex.group === fitGroup;
+        const okQ = !fitQ || ex.name.toLowerCase().includes(fitQ) || (ex.cues || []).some(c => c.toLowerCase().includes(fitQ));
+        return okGroup && okQ;
+      });
+      titleWrap.innerHTML = `${iconChipHtml('fitness', '#6B9B6E')}<div><div style="font-size:16px;font-weight:750;">健身训练</div><div style="font-size:12px;color:var(--text-secondary);">${esc(plan.name)}</div></div>`;
+      body.innerHTML = `
+        <div class="detail-section">
+          <h4>选择方案（第 ${(state.fitness.variant % D.FITNESS_VARIANTS.length) + 1} / ${D.FITNESS_VARIANTS.length} 套）</h4>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;">
+            ${D.FITNESS_VARIANTS.map((p, i) => `
+              <button type="button" class="filter-pill ${state.fitness.variant % D.FITNESS_VARIANTS.length === i ? 'active' : ''}" data-set-fitness-variant="${i}">${esc(p.name)}</button>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="detail-section" style="text-align:center;">
+          <h4>实时训练计时器</h4>
+          <div class="timer-display" id="fitness-timer-clock">${mins}:${secs}</div>
+          <div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap;">
+            <button type="button" class="glass-btn accent" data-action="toggle-fitness-timer">${fitnessTimer.running ? '暂停计时' : '开始训练'}</button>
+            <button type="button" class="glass-btn done-pill" data-action="finish-fitness">${log?.done ? '更新今日完成记录' : '完成训练并打卡'}</button>
+          </div>
+        </div>
+
+        <div class="detail-section">
+          <h4>动作清单（预计 ${plan.minutes} 分钟 · ${plan.calories} 千卡）</h4>
+          ${plan.exercises.map(ex => `
+            <div style="padding:8px 0;border-bottom:1px solid var(--glass-hairline);">
+              <div style="display:flex;justify-content:space-between;font-weight:650;font-size:13.5px;">
+                <span>${esc(ex.name)}</span>
+                <span style="color:var(--accent);">${esc(ex.prescription)}</span>
+              </div>
+              <div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">要点：${esc(ex.cue)}</div>
+            </div>
+          `).join('')}
+        </div>
+
+        <div class="detail-section">
+          <h4>近 7 天训练时长（分钟）</h4>
+          ${historyBarSvg(fitChart, '#6B9B6E')}
+        </div>
+
+        <div class="detail-section">
+          <h4>动作库搜索（${D.FITNESS_LIBRARY.length} 个精选动作）</h4>
+          <input class="glass-input" id="fitness-search-input" value="${esc(fitnessSearch.q)}" placeholder="搜动作名或要点，如：深蹲 / 肩" style="margin-bottom:8px;" />
+          <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;">
+            ${['全部', ...D.FITNESS_GROUPS].map(g => `<button type="button" class="filter-pill ${fitGroup === g ? 'active' : ''}" data-fitness-group="${g}">${g}</button>`).join('')}
+          </div>
+          ${fitMatches.length === 0 ? '<div class="setting-sub">没有匹配的动作</div>' : fitMatches.map(ex => `
+            <div class="exercise-item">
+              <div style="display:flex;justify-content:space-between;gap:8px;">
+                <strong style="font-size:13.5px;">${esc(ex.name)}</strong>
+                <span class="soft-tag">${esc(ex.group)} · ${esc(ex.reps)}</span>
+              </div>
+              <div style="font-size:12px;color:var(--text-secondary);margin-top:3px;">${(ex.cues || []).map(esc).join(' · ')}</div>
+              ${ex.reason ? `<div style="font-size:11.5px;color:var(--text-tertiary);margin-top:2px;">${esc(ex.reason)}</div>` : ''}
+              ${ex.alt && ex.alt.length ? `<div style="font-size:11.5px;color:var(--text-tertiary);margin-top:2px;">替代：${ex.alt.map(a => `${a.c} → ${a.n} (${a.p})`).join('；')}</div>` : ''}
+            </div>
+          `).join('')}
+        </div>
+      `;
+      return;
+    }
+
+    if (activeModal === 'sleep') {
+      const sp = D.buildSleepPlan(state.sleep);
+      const curHours = sp.log ? sp.log.hours : 7.5;
+      const sleepChart = [];
+      for (let i = 6; i >= 0; i--) {
+        const dk = D.addDaysKey(-i);
+        const lg = state.sleep.logs[dk];
+        sleepChart.push({ label: dk.slice(5), value: lg ? (lg.hours || 0) : 0 });
+      }
+      titleWrap.innerHTML = `${iconChipHtml('sleep', '#7E6FA8')}<div><div style="font-size:16px;font-weight:750;">睡眠管理</div><div style="font-size:12px;color:var(--text-secondary);">昨晚复盘与今晚入睡计划</div></div>`;
+      body.innerHTML = `
+        <form id="sleep-form" class="detail-section">
+          <h4>记录昨晚实际睡眠</h4>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <span style="font-size:13px;">昨晚睡了 <strong id="sleep-range-val" style="font-size:20px;color:var(--accent);">${curHours}</strong> 小时</span>
+            <span style="font-size:12px;color:var(--text-tertiary);">目标 ${sp.target} 小时</span>
+          </div>
+          <input type="range" name="hours" min="3" max="12" step="0.5" value="${curHours}" style="width:100%;accent-color:#6B57D6;" oninput="document.getElementById('sleep-range-val').textContent=this.value" />
+          <div class="form-grid" style="margin-top:12px;">
+            <div><label class="field-label">习惯起床时间</label><input class="glass-input" type="time" name="wakeTime" value="${esc(state.sleep.wakeTime)}" /></div>
+            <div><label class="field-label">每晚目标时长（小时）</label><input class="glass-input" type="number" step="0.5" min="5" max="11" name="target" value="${sp.target}" /></div>
+          </div>
+          <button type="submit" class="glass-btn accent" style="margin-top:12px;">保存并重算今晚建议</button>
+        </form>
+        <div class="detail-section">
+          <h4>今晚睡前仪式（${esc(sp.ritual.label)}）</h4>
+          <div style="font-size:14px;font-weight:700;margin-bottom:8px;">${sp.blockStart} 开始降刺激 → ${sp.bedTime} 上床</div>
+          ${sp.ritual.actions.map((a, i) => `<div style="font-size:13px;padding:4px 0;">${i + 1}. ${esc(a)}</div>`).join('')}
+          <button type="button" class="mini-chip-btn" style="margin-top:10px;" data-action="cycle-sleep-ritual">换一套睡前仪式</button>
+        </div>
+        <div class="detail-section">
+          <h4>近 7 天睡眠时长（小时）</h4>
+          ${historyBarSvg(sleepChart, '#7E6FA8')}
+        </div>
+      `;
+      return;
+    }
+
+    if (activeModal === 'tasks') {
+      titleWrap.innerHTML = `${iconChipHtml('check', '#4C8C7A')}<div><div style="font-size:16px;font-weight:750;">事项清单</div><div style="font-size:12px;color:var(--text-secondary);">带截止时间的事项会自动进入首页时间轴</div></div>`;
+      body.innerHTML = `
+        <form id="task-add-form" class="detail-section">
+          <h4>添加新事项</h4>
+          <div class="form-grid">
+            <div><label class="field-label">标题</label><input class="glass-input" name="title" placeholder="例如：明天 14:00 交项目材料" required /></div>
+            <div><label class="field-label">分类与优先级</label>
+              <div style="display:flex;gap:8px;">
+                <select class="glass-input" name="category"><option value="work">工作</option><option value="life">生活</option><option value="other">其他</option></select>
+                <select class="glass-input" name="priority"><option value="1">高优</option><option value="2" selected>普通</option><option value="3">低</option></select>
+              </div>
+            </div>
+          </div>
+          <div style="margin-top:10px;display:flex;gap:10px;align-items:end;flex-wrap:wrap;">
+            <div style="flex:1;min-width:180px;"><label class="field-label">今日截止时间（可选）</label><input class="glass-input" type="time" name="dueTime" /></div>
+            <button type="submit" class="glass-btn accent">添加到待办</button>
+          </div>
+        </form>
+        <div class="detail-section">
+          <h4>全部事项 (${state.tasks.length})</h4>
+          <div class="check-list">
+            ${state.tasks.length === 0 ? '<div class="setting-sub">还没有事项</div>' : state.tasks.map(t => `
+              <div class="check-row">
+                <button type="button" class="check-box ${t.done ? 'checked' : ''}" data-toggle-task="${t.id}">${t.done ? '✓' : ''}</button>
+                <span class="check-label ${t.done ? 'done' : ''}">${esc(t.title)}</span>
+                <span class="check-meta">${t.dueAt ? new Date(t.dueAt).toTimeString().slice(0, 5) : '无时间'}</span>
+                <button type="button" class="order-btn" data-delete-task="${t.id}" title="删除">✕</button>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    if (activeModal === 'medicine') {
+      titleWrap.innerHTML = `${iconChipHtml('pill', '#B56B66')}<div><div style="font-size:16px;font-weight:750;">吃药提醒与打卡</div><div style="font-size:12px;color:var(--text-secondary);">自动同步到今日时间轴</div></div>`;
+      body.innerHTML = `
+        <form id="med-add-form" class="detail-section">
+          <h4>添加常备药 / 补剂</h4>
+          <div class="form-grid">
+            <div><label class="field-label">药品名称</label><input class="glass-input" name="name" placeholder="如：维生素 C" required /></div>
+            <div><label class="field-label">剂量</label><input class="glass-input" name="dose" placeholder="如：1 片 · 饭后" /></div>
+            <div><label class="field-label">每日服药时间</label><input class="glass-input" type="time" name="time" value="08:30" /></div>
+            <div style="display:flex;align-items:end;"><button type="submit" class="glass-btn accent" style="width:100%;">添加药品</button></div>
+          </div>
+        </form>
+        <div class="detail-section">
+          <h4>今日服药清单</h4>
+          <div class="check-list">
+            ${state.medicines.length === 0 ? '<div class="setting-sub">暂无常备药</div>' : state.medicines.map(m => {
+              const taken = !!(m.takenDates && m.takenDates[today]);
+              return `
+                <div class="check-row">
+                  <button type="button" class="check-box ${taken ? 'checked' : ''}" data-toggle-med="${m.id}">${taken ? '✓' : ''}</button>
+                  <span class="check-label ${taken ? 'done' : ''}">${esc(m.name)} (${esc(m.dose)})</span>
+                  <span class="check-meta">${esc(m.time)}</span>
+                  <button type="button" class="order-btn" data-delete-med="${m.id}" title="删除">✕</button>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    if (activeModal === 'memo') {
+      titleWrap.innerHTML = `${iconChipHtml('note', '#C08A52')}<div><div style="font-size:16px;font-weight:750;">备忘录</div><div style="font-size:12px;color:var(--text-secondary);">内容里写时间（如“明天9点”）可一键转待办</div></div>`;
+      body.innerHTML = `
+        <form id="memo-add-form" class="detail-section">
+          <h4>记一条新备忘</h4>
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            <input class="glass-input" name="title" placeholder="标题（可选）" />
+            <textarea class="glass-input" name="content" rows="3" placeholder="写下想法、灵感或含时间的约定…" required></textarea>
+            <button type="submit" class="glass-btn accent" style="align-self:flex-start;">保存备忘</button>
+          </div>
+        </form>
+        <div class="detail-section">
+          <h4>全部备忘 (${state.memos.length})</h4>
+          ${state.memos.map(m => {
+            const det = D.detectMemoTime(m.content);
+            return `
+              <div style="padding:10px 0;border-bottom:1px solid var(--glass-hairline);">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                  <strong>${m.pinned ? '📌 ' : ''}${esc(m.title || '(无标题)')}</strong>
+                  <div style="display:flex;gap:6px;">
+                    ${det ? `<button type="button" class="mini-chip-btn primary" data-memo-to-task="${m.id}">建为事项 (${esc(det.label)})</button>` : ''}
+                    <button type="button" class="order-btn" data-pin-memo="${m.id}" title="置顶">📌</button>
+                    <button type="button" class="order-btn" data-delete-memo="${m.id}" title="删除">✕</button>
+                  </div>
+                </div>
+                <div style="font-size:12.5px;color:var(--text-secondary);margin-top:4px;white-space:pre-wrap;">${esc(m.content)}</div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+      return;
+    }
+
+    if (activeModal === 'work') {
+      const weekdays = ['', '周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+      const wk = state.work;
+      const starts = wk.periodStarts || [];
+      const weekSlots = (wk.slots || []).filter(s => D.courseOccursInWeek(s.weeks, wk.weekNumber));
+
+      // 网格单元格：周几-节次 → 课程列表
+      const cellMap = {};
+      for (const s of weekSlots) {
+        for (let p = s.startPeriod; p <= s.endPeriod; p++) {
+          const key = s.weekday + '-' + p;
+          (cellMap[key] = cellMap[key] || []).push(s);
+        }
+      }
+      const gridRows = starts.map((st, pi) => {
+        const p = pi + 1;
+        const cells = [1, 2, 3, 4, 5, 6, 7].map(d => {
+          const list = cellMap[d + '-' + p] || [];
+          if (!list.length) return '<div class="course-cell"></div>';
+          const s = list[0];
+          const more = list.length > 1 ? `<span class="course-cell-more">+${list.length - 1}</span>` : '';
+          return `<div class="course-cell has-course" style="--slot-color:${esc(s.color || '#60798C')};"><span class="course-cell-name">${esc(s.name)}</span>${more}</div>`;
+        }).join('');
+        return `<div class="course-grid-row"><div class="course-cell course-cell-label">${st}</div>${cells}</div>`;
+      }).join('');
+
+      titleWrap.innerHTML = `${iconChipHtml('school', '#60798C')}<div><div style="font-size:16px;font-weight:750;">课表管理</div><div style="font-size:12px;color:var(--text-secondary);">第 ${wk.weekNumber} 周 · 本周 ${weekSlots.length} 门课</div></div>`;
+      body.innerHTML = `
+        <div class="detail-section">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <h4 style="margin:0;">周课表网格</h4>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <button type="button" class="glass-btn" data-action="week-prev">‹</button>
+              <span style="font-weight:750;">第 ${wk.weekNumber} 周</span>
+              <button type="button" class="glass-btn" data-action="week-next">›</button>
+            </div>
+          </div>
+          <div class="course-grid">
+            <div class="course-grid-row course-grid-head">
+              <div class="course-cell course-cell-label"></div>
+              ${weekdays.slice(1).map(w => `<div class="course-cell">${w}</div>`).join('')}
+            </div>
+            ${gridRows}
+          </div>
+        </div>
+
+        <div class="detail-section">
+          <h4>粘贴课表文本一键导入</h4>
+          <p style="font-size:12px;color:var(--text-secondary);margin:0 0 8px;">支持教务系统「课表信息」整段文本、CSV / Tab 分隔、固定 7 列（课程,星期,开始节,结束节,教师,地点,周数），自动按表头认列。</p>
+          <textarea id="course-import-text" class="glass-input" rows="6" placeholder="课程名称,星期,开始节数,结束节数,教师,地点,周数&#10;数据结构,一,3,4,王老师,逸夫楼101,1-16&#10;计算机网络,三,1,2,李老师,信工楼415,1-8"></textarea>
+          <div style="display:flex;gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap;">
+            <button type="button" class="glass-btn accent" data-action="import-course-text">解析并导入</button>
+            <label class="glass-btn" style="cursor:pointer;margin:0;">导入 CSV / TXT 文件<input type="file" id="course-file-input" accept=".csv,.txt" style="display:none" /></label>
+          </div>
+          <div id="course-import-result" style="font-size:12px;margin-top:8px;line-height:1.7;color:var(--text-secondary);"></div>
+        </div>
+
+        <div class="detail-section">
+          <h4>节次作息设置（当前 ${starts.length} 节）</h4>
+          <div class="form-grid">
+            <div><label class="field-label">每节时长 (分钟)</label><input class="glass-input" type="number" id="period-minutes" min="5" max="180" value="${wk.periodMinutes || 45}" /></div>
+            <div><label class="field-label">第一节上课</label><input class="glass-input" id="period-first" value="${starts[0] || '08:00'}" /></div>
+            <div><label class="field-label">课间 (分钟)</label><input class="glass-input" type="number" id="period-break" min="0" max="60" value="10" /></div>
+            <div><label class="field-label">节数</label><input class="glass-input" type="number" id="period-count" min="4" max="14" value="${starts.length}" /></div>
+          </div>
+          <button type="button" class="glass-btn" data-action="gen-periods" style="margin-top:8px;">按上面参数铺满节次</button>
+          <div class="period-editor" id="period-editor" style="margin-top:10px;">
+            ${starts.map((t, i) => `<div class="period-row"><span>第${i + 1}节</span><input class="glass-input" data-period-start="${i}" value="${t}" /></div>`).join('')}
+          </div>
+          <button type="button" class="glass-btn accent" data-action="save-periods" style="margin-top:10px;">保存作息并重算课表</button>
+        </div>
+
+        <form id="course-add-form" class="detail-section">
+          <h4>手动添加课程</h4>
+          <div class="form-grid">
+            <div><label class="field-label">课程名称</label><input class="glass-input" name="name" placeholder="如：数据结构" required /></div>
+            <div><label class="field-label">教师</label><input class="glass-input" name="teacher" placeholder="如：王老师" /></div>
+            <div><label class="field-label">地点</label><input class="glass-input" name="location" placeholder="如：逸夫楼 101" /></div>
+            <div><label class="field-label">星期</label><select class="glass-input" name="weekday">${[1,2,3,4,5,6,7].map(d => `<option value="${d}">${weekdays[d]}</option>`).join('')}</select></div>
+            <div><label class="field-label">第几节开始 / 结束</label>
+              <div style="display:flex;gap:6px;">
+                <input class="glass-input" type="number" name="start" min="1" max="14" value="1" />
+                <input class="glass-input" type="number" name="end" min="1" max="14" value="2" />
+              </div>
+            </div>
+            <div><label class="field-label">周数</label><input class="glass-input" name="weeks" value="1-16" placeholder="1-16 / 1-5,7-11单" /></div>
+          </div>
+          <button type="submit" class="glass-btn accent" style="margin-top:10px;">加入课表</button>
+        </form>
+
+        <div class="detail-section">
+          <h4>本周课程 (${weekSlots.length})</h4>
+          <div class="timetable-grid">
+            ${weekSlots.map(s => `
+              <div class="course-slot-card" style="--slot-color:${esc(s.color || '#60798C')};">
+                <div style="display:flex;justify-content:space-between;align-items:start;">
+                  <strong style="font-size:13px;">${esc(s.name)}</strong>
+                  <button type="button" class="order-btn" data-delete-course="${s.id}" style="width:22px;height:22px;">✕</button>
+                </div>
+                <div style="font-size:11.5px;color:var(--text-secondary);margin-top:4px;">${weekdays[s.weekday]} 第 ${s.startPeriod}-${s.endPeriod} 节 · ${esc(s.weeks || '全周')}周${s.teacher ? ' · ' + esc(s.teacher) : ''}</div>
+                <div style="font-size:11.5px;color:var(--text-tertiary);">${esc(s.location || '地点待定')}</div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    if (activeModal === 'wardrobe') {
+      const wp = D.buildWardrobePlan(state);
+      titleWrap.innerHTML = `${iconChipHtml('shirt', '#C77BC4')}<div><div style="font-size:16px;font-weight:750;">衣品穿搭 · 智能衣橱</div><div style="font-size:12px;color:var(--text-secondary);">根据今日体感 ${wp.feelsLike}°C 自动配衣</div></div>`;
+      body.innerHTML = `
+        <div class="detail-section">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <h4 style="margin:0;">今日推荐搭配</h4>
+            <button type="button" class="mini-chip-btn" data-action="cycle-outfit">换一套搭配</button>
+          </div>
+          <div class="outfit-row">
+            ${wp.pieces.map(p => `
+              <div class="outfit-piece">
+                ${p.image
+                  ? `<span class="outfit-swatch outfit-photo" style="background-image:url(${esc(p.image)});"></span>`
+                  : `<span class="outfit-swatch" style="background:${esc(p.colorHex || '#ccc')};"></span>`}
+                <div><div class="outfit-name">${esc(p.name)}</div><div class="outfit-meta">${esc(p.category)} · 保暖 ${p.warmth}/5</div></div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+        <form id="wardrobe-add-form" class="detail-section">
+          <h4>录入新单品</h4>
+          <div class="form-grid">
+            <div><label class="field-label">单品名称</label><input class="glass-input" name="name" placeholder="如：卡其色风衣" required /></div>
+            <div><label class="field-label">分类</label><select class="glass-input" name="category"><option value="top">上衣</option><option value="bottom">下装</option><option value="outer">外套</option><option value="shoes">鞋履</option></select></div>
+            <div><label class="field-label">色系名称</label><input class="glass-input" name="color" value="米白" /></div>
+            <div><label class="field-label">保暖度 (1轻薄 - 5羽绒)</label><input class="glass-input" type="number" name="warmth" min="1" max="5" value="3" /></div>
+          </div>
+          <div style="display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap;">
+            <label class="glass-btn" style="cursor:pointer;margin:0;">📷 拍照录入<input type="file" id="wardrobe-photo-input" accept="image/*" style="display:none" /></label>
+            ${wardrobePhoto ? `<div style="display:flex;align-items:center;"><img src="${esc(wardrobePhoto)}" style="width:56px;height:56px;object-fit:cover;border-radius:10px;" /><button type="button" class="order-btn" data-action="clear-wardrobe-photo" style="width:18px;height:18px;margin-left:4px;">✕</button></div>` : ''}
+          </div>
+          <button type="submit" class="glass-btn accent" style="margin-top:10px;">收入衣橱</button>
+        </form>
+        <div class="detail-section">
+          <h4>我的衣橱 (${state.wardrobe.items.length} 件)</h4>
+          <div class="outfit-row">
+            ${state.wardrobe.items.map(it => `
+              <div class="outfit-piece">
+                ${it.image
+                  ? `<span class="outfit-swatch outfit-photo" style="background-image:url(${esc(it.image)});"></span>`
+                  : `<span class="outfit-swatch" style="background:${esc(it.colorHex || '#ddd')};"></span>`}
+                <span style="font-size:12.5px;font-weight:600;">${esc(it.name)}</span>
+                <button type="button" class="order-btn" data-delete-wardrobe="${it.id}" style="width:20px;height:20px;">✕</button>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    if (activeModal === 'period') {
+      const pp = D.buildPeriodPlan(state.period);
+      const cyc = state.period.cycleLength || 28;
+      const cd = D.cycleDayOn(state.period, new Date());
+      const phaseColors = { menstrual: '#B4657A', follicular: '#6B9B6E', ovulation: '#C09358', luteal: '#8A6BA8' };
+      let cycleSegs = '';
+      for (let d = 1; d <= cyc; d++) {
+        const ph = D.phaseOf(d);
+        const isToday = cd === d;
+        cycleSegs += `<div class="cycle-seg" style="background:${phaseColors[ph.key]};${isToday ? 'box-shadow:0 0 0 2px var(--text-primary);' : ''}" title="第${d}天 · ${ph.label}"></div>`;
+      }
+      const nextDays = cd != null ? D.daysToNextPeriod(cd, cyc) : null;
+      titleWrap.innerHTML = `${iconChipHtml('heart', '#B4657A')}<div><div style="font-size:16px;font-weight:750;">生理期记录与预测</div><div style="font-size:12px;color:var(--text-secondary);">隐私数据仅存本机</div></div>`;
+      body.innerHTML = `
+        <div class="detail-section">
+          <h4>当前状态</h4>
+          <div style="font-size:16px;font-weight:750;margin-bottom:6px;">${pp.hasData ? `${pp.phaseLabel} · 周期第 ${pp.cycleDay} 天` : '暂未记录'}</div>
+          <div style="font-size:13px;color:var(--text-secondary);">${esc(pp.headline)}</div>
+        </div>
+        <div class="detail-section">
+          <h4>周期地图（${cyc} 天周期）</h4>
+          <div class="cycle-bar">${cycleSegs}</div>
+          <div class="cycle-legend">
+            <span><i style="background:#B4657A"></i>经期 1-5</span>
+            <span><i style="background:#6B9B6E"></i>卵泡期 6-13</span>
+            <span><i style="background:#C09358"></i>排卵期 14-16</span>
+            <span><i style="background:#8A6BA8"></i>黄体期 17-${cyc}</span>
+          </div>
+          <div style="font-size:12.5px;color:var(--text-secondary);margin-top:8px;">${cd != null ? `今天是周期第 ${cd} 天 · ${D.phaseOf(cd).label}${nextDays != null ? ' · 距下次经期约 ' + nextDays + ' 天' : ''}。${D.phaseOf(cd).hint}` : '设置开始日期后，这里会显示你今天处于哪个阶段'}</div>
+        </div>
+        <form id="period-form" class="detail-section">
+          <h4>更新最近一次经期开始日</h4>
+          <div class="form-grid">
+            <div><label class="field-label">开始日期</label><input class="glass-input" type="date" name="startDate" value="${esc(state.period.lastStartDate || today)}" /></div>
+            <div><label class="field-label">平均周期长度（天）</label><input class="glass-input" type="number" name="cycleLength" min="20" max="45" value="${state.period.cycleLength || 28}" /></div>
+          </div>
+          <button type="submit" class="glass-btn accent" style="margin-top:10px;">保存记录</button>
+        </form>
+      `;
+      return;
+    }
+
+    if (activeModal === 'entertainment') {
+      const log = state.entertainment.logs[today];
+      titleWrap.innerHTML = `${iconChipHtml('game', '#8A6BA8')}<div><div style="font-size:16px;font-weight:750;">娱乐与放松</div><div style="font-size:12px;color:var(--text-secondary);">高质量休息也是生产力的组成部分</div></div>`;
+      body.innerHTML = `
+        <div class="detail-section">
+          <h4>今日休闲灵感</h4>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;">
+            ${D.LEISURE_PICKS.map(p => `
+              <button type="button" class="mini-chip-btn" data-quick-ent="${esc(p.name)}">${esc(p.name)} (${p.minutes}m)</button>
+            `).join('')}
+          </div>
+        </div>
+        <form id="ent-form" class="detail-section">
+          <h4>记录今日放松活动</h4>
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            <input class="glass-input" name="activity" value="${esc(log?.activity || '')}" placeholder="今天做了什么开心/放松的事？" required />
+            <input class="glass-input" name="note" value="${esc(log?.note || '')}" placeholder="心情或感想备注（可选）" />
+            <button type="submit" class="glass-btn accent" style="align-self:flex-start;">记录今天</button>
+          </div>
+        </form>
+      `;
+      return;
+    }
+
+    if (activeModal.startsWith('custom:')) {
+      const id = activeModal.slice(7);
+      const cm = state.customModules.find(x => x.id === id);
+      if (!cm) return closeModal();
+      const done = !!(cm.checkIns && cm.checkIns[today]);
+      const last30 = Array.from({ length: 30 }, (_, k) => D.addDaysKey(k - 29));
+      const count30 = last30.filter(dk => cm.checkIns?.[dk]).length;
+      titleWrap.innerHTML = `${iconChipHtml(cm.icon || 'star', cm.color || '#0E7490')}<div><div style="font-size:16px;font-weight:750;">${esc(cm.name)}</div><div style="font-size:12px;color:var(--text-secondary);">最近 30 天已打卡 ${count30} 天</div></div>`;
+      body.innerHTML = `
+        <div class="detail-section">
+          <h4>今日打卡</h4>
+          <div style="display:flex;gap:10px;align-items:center;">
+            <button type="button" class="glass-btn ${done ? 'done-pill' : 'accent'}" data-toggle-custom="${cm.id}">${done ? '✓ 今天打过了（点击取消）' : '立即打卡'}</button>
+            <button type="button" class="glass-btn" style="color:var(--danger);" data-delete-custom="${cm.id}">删除此模块</button>
+          </div>
+        </div>
+        <div class="detail-section">
+          <h4>最近 30 天记录</h4>
+          <div class="heatmap-row">
+            ${last30.map(dk => `<span class="heat-cell ${cm.checkIns?.[dk] ? 'on' : ''}" title="${dk}"></span>`).join('')}
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    if (activeModal === 'new-custom') {
+      titleWrap.innerHTML = `${iconChipHtml('star', '#0E7490')}<div><div style="font-size:16px;font-weight:750;">新建自定义模块</div></div>`;
+      body.innerHTML = `
+        <form id="custom-add-form" class="detail-section">
+          <div style="display:flex;flex-direction:column;gap:10px;">
+            <div><label class="field-label">模块名称</label><input class="glass-input" name="name" placeholder="例如：背单词、冥想、早起喝水" required /></div>
+            <div class="form-grid">
+              <div><label class="field-label">图标</label><select class="glass-input" name="icon"><option value="water">水滴</option><option value="star">星星</option><option value="check">完成</option><option value="fitness">运动</option></select></div>
+              <div><label class="field-label">主题色</label><select class="glass-input" name="color"><option value="#0E7490">深青</option><option value="#6B57D6">薰衣草紫</option><option value="#4C8C7A">森林绿</option><option value="#C77BC4">樱花粉</option></select></div>
+            </div>
+            <button type="submit" class="glass-btn accent" style="align-self:flex-start;">创建并添加到首页</button>
+          </div>
+        </form>
+      `;
+      return;
+    }
+
+    if (activeModal === 'ai-settings') {
+      const cfg = state.aiConfig;
+      titleWrap.innerHTML = `${iconChipHtml('star', '#6B57D6')}<div><div style="font-size:16px;font-weight:750;">小智 AI 助手设置</div></div>`;
+      body.innerHTML = `
+        <form id="ai-settings-form" class="detail-section">
+          <div style="display:flex;flex-direction:column;gap:10px;">
+            <div><label class="field-label">作答模式</label>
+              <select class="glass-input" name="mode">
+                <option value="local" ${cfg.mode === 'local' ? 'selected' : ''}>纯本地常识库（不联网 · 无需 Key）</option>
+                <option value="cloud" ${cfg.mode === 'cloud' ? 'selected' : ''}>云端大模型（OpenAI 兼容接口）</option>
+              </select>
+            </div>
+            <div class="form-grid">
+              <div><label class="field-label">接口 Base URL</label><input class="glass-input" name="baseUrl" value="${esc(cfg.baseUrl)}" /></div>
+              <div><label class="field-label">模型名称</label><input class="glass-input" name="model" value="${esc(cfg.model)}" /></div>
+            </div>
+            <div><label class="field-label">API Key（明文存在本机 localStorage，切勿泄露）</label><input class="glass-input" type="password" name="apiKey" value="${esc(cfg.apiKey)}" placeholder="sk-..." /></div>
+            <label style="display:flex;align-items:center;gap:8px;font-size:13px;"><input type="checkbox" name="includeContext" ${cfg.includeContext ? 'checked' : ''} /> 允许把今日睡眠/待办/天气摘要发给模型</label>
+            <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--warning);"><input type="checkbox" name="includePeriod" ${cfg.includePeriod ? 'checked' : ''} /> 允许共享生理期数据（默认关闭，谨慎开启）</label>
+            <button type="submit" class="glass-btn accent" style="align-self:flex-start;">保存 AI 配置</button>
+          </div>
+        </form>
+      `;
+      return;
+    }
+
+    if (activeModal === 'export-backup') {
+      titleWrap.innerHTML = `${iconChipHtml('check', '#4A78C2')}<div><div style="font-size:16px;font-weight:750;">导出本地数据备份</div></div>`;
+      body.innerHTML = `
+        <form id="export-enc-form" class="detail-section">
+          <h4>方式一：口令加密导出（推荐）</h4>
+          <p style="font-size:12px;color:var(--text-secondary);margin:0 0 10px;">采用浏览器 Web Crypto PBKDF2 + AES-256-GCM 加密。口令至少 8 位，丢失后无法找回。</p>
+          <div class="form-grid">
+            <div><label class="field-label">备份口令（≥ 8 位）</label><input class="glass-input" type="password" name="p1" minlength="8" required /></div>
+            <div><label class="field-label">再输一遍确认</label><input class="glass-input" type="password" name="p2" minlength="8" required /></div>
+          </div>
+          <button type="submit" class="glass-btn accent" style="margin-top:10px;">生成并下载加密备份 (.wplat)</button>
+        </form>
+        <div class="detail-section">
+          <h4>方式二：明文 JSON 导出</h4>
+          <p style="font-size:12px;color:var(--warning);margin:0 0 10px;">明文文件「谁拿到谁都能看」，含你的睡眠、服药、生理期和 Key 配置，请妥善保管。</p>
+          <button type="button" class="glass-btn" data-action="export-plain">我已知晓风险，导出明文 JSON</button>
+        </div>
+      `;
+      return;
+    }
+
+    if (activeModal === 'daily-poster') {
+      const pulse = D.computeDailyPulse(state);
+      const sp = D.buildSleepPlan(state.sleep);
+      const brief = D.buildDailyAiBrief(state);
+      const moodKey = (state.moods && state.moods[today]) || 'calm';
+      const moodLabels = { calm: '😌 平静', energy: '⚡ 元气', focus: '🔥 专注', sleepy: '😴 犯困', low: '🌧 低落' };
+      titleWrap.innerHTML = `${iconChipHtml('star', '#6B57D6')}<div><div style="font-size:16px;font-weight:750;">今日液态玻璃复盘胶囊</div><div style="font-size:12px;color:var(--text-secondary);">${today} · 自动生成</div></div>`;
+      body.innerHTML = `
+        <div class="detail-section" style="text-align:center;">
+          <canvas id="daily-poster-canvas" width="760" height="460" class="poster-preview"></canvas>
+          <div style="display:flex;justify-content:center;gap:10px;margin-top:14px;flex-wrap:wrap;">
+            <button type="button" class="glass-btn accent" data-action="save-poster">保存复盘卡片 (PNG)</button>
+            <button type="button" class="glass-btn" data-action="open-zen">进入心流专注 ›</button>
+          </div>
+        </div>
+      `;
+      setTimeout(() => drawPosterCanvas(pulse, sp, brief, moodLabels[moodKey] || '😌 平静'), 20);
+      return;
+    }
+
+    if (activeModal === 'demo-options') {
+      titleWrap.innerHTML = `${iconChipHtml('game', '#8A6BA8')}<div><div style="font-size:16px;font-weight:750;">演示数据与重置</div></div>`;
+      body.innerHTML = `
+        <div class="detail-section">
+          <h4>体验完整演示数据</h4>
+          <p style="font-size:12.5px;color:var(--text-secondary);margin:0 0 10px;">如果你自己清空或改乱了数据，可以随时重置为一组饱满的示例日常记录。</p>
+          <button type="button" class="glass-btn accent" data-action="load-demo">恢复默认演示数据</button>
+        </div>
+        <div class="detail-section">
+          <h4>从零开始</h4>
+          <p style="font-size:12.5px;color:var(--text-secondary);margin:0 0 10px;">清空所有任务、记录、药品、课表与衣橱，仅保留你的页面配置。</p>
+          <button type="button" class="glass-btn" style="color:var(--danger);" data-action="clear-all-data">清空全部业务数据</button>
+        </div>
+      `;
+    }
+  }
+
+  /* ---------- 全局快捷指令面板 (Ctrl+K) ---------- */
+  function openCmd() {
+    $('#cmd-backdrop').classList.remove('hidden');
+    const input = $('#cmd-input');
+    input.value = '';
+    renderCmdList('');
+    setTimeout(() => input.focus(), 20);
+  }
+
+  function closeCmd() {
+    $('#cmd-backdrop').classList.add('hidden');
+  }
+
+  function renderCmdList(query) {
+    const q = (query || '').trim();
+    const list = $('#cmd-list');
+    const items = [];
+    if (q) {
+      items.push(`<button type="button" class="cmd-item" data-cmd-add-task="${esc(q)}">${iconChipHtml('check', '#4C8C7A')}<div><div style="font-weight:700;font-size:13.5px;">快添今日待办：「${esc(q)}」</div><div style="font-size:11.5px;color:var(--text-tertiary);">按 Enter 立即加入事项清单</div></div></button>`);
+      items.push(`<button type="button" class="cmd-item" data-cmd-ask-ai="${esc(q)}">${iconChipHtml('star', '#6B57D6')}<div><div style="font-weight:700;font-size:13.5px;">直接问小智：「${esc(q)}」</div><div style="font-size:11.5px;color:var(--text-tertiary);">跳转到小智对话并发送</div></div></button>`);
+    }
+    for (const m of D.MODULE_REGISTRY) {
+      if (!q || m.name.includes(q) || m.id.includes(q.toLowerCase())) {
+        items.push(`<button type="button" class="cmd-item" data-cmd-module="${m.id}">${iconChipHtml(m.icon, m.color)}<div><div style="font-weight:650;font-size:13.5px;">打开「${esc(m.name)}」模块</div><div style="font-size:11.5px;color:var(--text-tertiary);">查看详情、历史或记录数据</div></div></button>`);
+      }
+    }
+    list.innerHTML = items.join('');
+  }
+
+  /* ---------- 下载辅助 ---------- */
+  function downloadFile(filename, content) {
+    const blob = new Blob([content], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  /* ---------- 图片缩略（拍衣橱照片，压到 240px 存 localStorage） ---------- */
+  function fileToThumb(file, max = 240) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const scale = Math.min(1, max / Math.max(img.width, img.height));
+          const w = Math.max(1, Math.round(img.width * scale));
+          const h = Math.max(1, Math.round(img.height * scale));
+          const c = document.createElement('canvas');
+          c.width = w; c.height = h;
+          c.getContext('2d').drawImage(img, 0, 0, w, h);
+          resolve(c.toDataURL('image/jpeg', 0.82));
+        };
+        img.onerror = () => reject(new Error('图片解码失败'));
+        img.src = reader.result;
+      };
+      reader.onerror = () => reject(new Error('读取失败'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  /* ---------- 历史趋势柱状图（SVG） ---------- */
+  function historyBarSvg(points, color) {
+    const W = 264, H = 96, padT = 10, padB = 16;
+    const max = Math.max(1, ...points.map(p => p.value || 0));
+    const bw = (W - 10) / points.length;
+    const bars = points.map((p, i) => {
+      const h = Math.max(2, ((p.value || 0) / max) * (H - padT - padB));
+      const x = 5 + i * bw + bw * 0.2;
+      const y = H - padB - h;
+      return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${(bw * 0.6).toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="${color}" opacity="${p.value ? 0.88 : 0.18}"/>
+        <text x="${(x + bw * 0.3).toFixed(1)}" y="${H - padB + 12}" font-size="8.5" text-anchor="middle" fill="#98a1b3">${esc(p.label)}</text>`;
+    }).join('');
+    return `<svg width="100%" viewBox="0 0 ${W} ${H}" style="max-width:320px;display:block;">${bars}</svg>`;
+  }
+
+  /* ---------- 全局事件委托 ---------- */
+  function bindEvents() {
+    // Dock Tab 切换
+    $$('.dock-item').forEach(btn => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+
+    $('#theme-toggle-btn').addEventListener('click', () => {
+      const order = ['auto', 'light', 'dark'];
+      const next = order[(order.indexOf(state.theme) + 1) % order.length];
+      state.theme = next;
+      applyTheme();
+      playTone('pop');
+      commit();
+      toast(next === 'auto' ? '已开启昼夜天光自动流转' : next === 'dark' ? '已切至深空极光主题' : '已切至浅色液态玻璃');
+    });
+
+    const soundBtn = $('#sound-toggle-btn');
+    if (soundBtn) {
+      soundBtn.addEventListener('click', () => {
+        state.soundEnabled = !state.soundEnabled;
+        applyTheme();
+        D.saveState(state);
+        if (state.soundEnabled) playTone('pet');
+        toast(state.soundEnabled ? '已开启液态水滴微音效' : '已静音');
+      });
+    }
+
+    $('#demo-reset-btn').addEventListener('click', () => openModal('demo-options'));
+    $('#open-cmd-btn').addEventListener('click', openCmd);
+    $('#modal-close-btn').addEventListener('click', closeModal);
+    $('#modal-backdrop').addEventListener('click', (e) => { if (e.target.id === 'modal-backdrop') closeModal(); });
+    $('#cmd-backdrop').addEventListener('click', (e) => { if (e.target.id === 'cmd-backdrop') closeCmd(); });
+
+    $('#cmd-input').addEventListener('input', (e) => renderCmdList(e.target.value));
+    $('#cmd-input').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && e.target.value.trim()) {
+        e.preventDefault();
+        addQuickTask(e.target.value.trim());
+        closeCmd();
+      }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        openCmd();
+      } else if (e.key === 'Escape') {
+        closeCmd();
+        closeModal();
+      }
+    });
+
+    // 统一点击委托
+    document.addEventListener('click', async (e) => {
+      const today = D.todayKey();
+
+      // 空白区域点击扩散极光水波纹 + 收起桌宠菜单
+      if (!e.target.closest('#pet-root')) {
+        if (petUi.menuOpen) { petUi.menuOpen = false; renderPet(); }
+        if (!e.target.closest('.glass-card, button, input, textarea, select, a')) {
+          fxApi.ripple(e.clientX, e.clientY);
+        }
+      }
+
+      // 3D 卡片翻面
+      const flipBtn = e.target.closest('[data-flip-card]');
+      if (flipBtn) {
+        const id = flipBtn.dataset.flipCard;
+        if (flippedCards.has(id)) flippedCards.delete(id);
+        else flippedCards.add(id);
+        playTone('pop');
+        const wrap = flipBtn.closest('.flip-wrap');
+        if (wrap) wrap.classList.toggle('flipped', flippedCards.has(id));
+        return;
+      }
+
+      // 今日心情胶囊
+      const moodBtn = e.target.closest('[data-set-mood]');
+      if (moodBtn) {
+        const mk = moodBtn.dataset.setMood;
+        state.moods = state.moods || {};
+        state.moods[today] = mk;
+        fxApi.burst(e.clientX, e.clientY, ['#6b57d6', '#38bdf8', '#f472b6']);
+        playTone('pet');
+        commit();
+        petCelebrate('已记下你今天的状态心情，随时调整节奏 ✨');
+        return;
+      }
+
+      // 首页时间轴勾选
+      const tlBtn = e.target.closest('[data-tl-toggle]');
+      if (tlBtn) {
+        const kind = tlBtn.dataset.tlToggle;
+        const refId = tlBtn.dataset.refId;
+        if (kind === 'task') toggleTask(refId, e);
+        if (kind === 'medicine') toggleMedicine(refId, e);
+        return;
+      }
+
+      // 卡片筛选
+      const filterBtn = e.target.closest('[data-filter]');
+      if (filterBtn) {
+        state.homeFilter = filterBtn.dataset.filter;
+        commit();
+        return;
+      }
+
+      // 勾选事项
+      const tRow = e.target.closest('[data-toggle-task]');
+      if (tRow) { toggleTask(tRow.dataset.toggleTask, e); return; }
+
+      const delT = e.target.closest('[data-delete-task]');
+      if (delT) {
+        state.tasks = state.tasks.filter(t => t.id !== delT.dataset.deleteTask);
+        commit(); renderModalContent(); return;
+      }
+
+      // 吃药打卡
+      const mRow = e.target.closest('[data-toggle-med]');
+      if (mRow) { toggleMedicine(mRow.dataset.toggleMed, e); return; }
+
+      const delM = e.target.closest('[data-delete-med]');
+      if (delM) {
+        state.medicines = state.medicines.filter(m => m.id !== delM.dataset.deleteMed);
+        commit(); renderModalContent(); return;
+      }
+
+      // 三餐打卡
+      const mealBtn = e.target.closest('[data-toggle-meal]');
+      if (mealBtn) {
+        const key = mealBtn.dataset.toggleMeal;
+        const cur = state.meals.logs[today] || { breakfast: false, lunch: false, dinner: false, note: '' };
+        cur[key] = !cur[key];
+        state.meals.logs[today] = cur;
+        commit();
+        if (activeModal === 'meals') renderModalContent();
+        if (cur[key]) {
+          fxApi.burst(e.clientX, e.clientY);
+          playTone('celebrate');
+          petCelebrate('好好吃饭，能量满格 🍚✨');
+        } else {
+          playTone('pop');
+        }
+        toast(cur[key] ? '三餐打卡 +1' : '已取消该餐打卡');
+        return;
+      }
+
+      const mealVar = e.target.closest('[data-set-meal-variant]');
+      if (mealVar) {
+        state.meals.variant = Number(mealVar.dataset.setMealVariant);
+        commit(); renderModalContent(); return;
+      }
+
+      const fitVar = e.target.closest('[data-set-fitness-variant]');
+      if (fitVar) {
+        state.fitness.variant = Number(fitVar.dataset.setFitnessVariant);
+        commit(); renderModalContent(); return;
+      }
+
+      const fitGroup = e.target.closest('[data-fitness-group]');
+      if (fitGroup) {
+        fitnessSearch.group = fitGroup.dataset.fitnessGroup;
+        renderModalContent(); return;
+      }
+
+      // 备忘操作
+      const m2t = e.target.closest('[data-memo-to-task]');
+      if (m2t) {
+        const memo = state.memos.find(m => m.id === m2t.dataset.memoToTask);
+        if (memo) {
+          const det = D.detectMemoTime(memo.content);
+          state.tasks.unshift({
+            id: 't_' + Date.now(),
+            title: memo.title || memo.content.slice(0, 20),
+            category: 'life',
+            priority: 1,
+            done: false,
+            dueAt: det ? det.iso : null,
+          });
+          commit();
+          if (activeModal) renderModalContent();
+          toast('已将备忘转为今日事项并加入时间轴');
+        }
+        return;
+      }
+
+      const pinMemo = e.target.closest('[data-pin-memo]');
+      if (pinMemo) {
+        const mm = state.memos.find(x => x.id === pinMemo.dataset.pinMemo);
+        if (mm) { mm.pinned = !mm.pinned; commit(); renderModalContent(); }
+        return;
+      }
+
+      const delMemo = e.target.closest('[data-delete-memo]');
+      if (delMemo) {
+        state.memos = state.memos.filter(x => x.id !== delMemo.dataset.deleteMemo);
+        commit(); renderModalContent(); return;
+      }
+
+      const delCourse = e.target.closest('[data-delete-course]');
+      if (delCourse) {
+        state.work.slots = state.work.slots.filter(s => s.id !== delCourse.dataset.deleteCourse);
+        commit(); renderModalContent(); return;
+      }
+
+      const delWardrobe = e.target.closest('[data-delete-wardrobe]');
+      if (delWardrobe) {
+        state.wardrobe.items = state.wardrobe.items.filter(w => w.id !== delWardrobe.dataset.deleteWardrobe);
+        commit(); renderModalContent(); return;
+      }
+
+      const quickEnt = e.target.closest('[data-quick-ent]');
+      if (quickEnt) {
+        state.entertainment.logs[today] = { activity: quickEnt.dataset.quickEnt, note: '轻松愉快' };
+        commit(); renderModalContent(); toast('已记录今日休闲活动'); return;
+      }
+
+      // 自定义模块打卡与删除
+      const togCm = e.target.closest('[data-toggle-custom]');
+      if (togCm) {
+        const cm = state.customModules.find(c => c.id === togCm.dataset.toggleCustom);
+        if (cm) {
+          cm.checkIns = cm.checkIns || {};
+          cm.checkIns[today] = !cm.checkIns[today];
+          commit();
+          if (activeModal) renderModalContent();
+          if (cm.checkIns[today]) {
+            fxApi.burst(e.clientX, e.clientY);
+            playTone('celebrate');
+            petCelebrate(`「${cm.name}」打卡成功，稳步养成好习惯！`);
+          }
+          toast(cm.checkIns[today] ? `「${cm.name}」今日已打卡` : '已取消今日打卡');
+        }
+        return;
+      }
+
+      const delCm = e.target.closest('[data-delete-custom]');
+      if (delCm) {
+        state.customModules = state.customModules.filter(c => c.id !== delCm.dataset.deleteCustom);
+        closeModal(); commit(); toast('已删除自定义模块'); return;
+      }
+
+      // 模块开关 & 排序
+      const togMod = e.target.closest('[data-toggle-module]');
+      if (togMod) {
+        const id = togMod.dataset.toggleModule;
+        state.enabledModules[id] = !state.enabledModules[id];
+        commit(); return;
+      }
+
+      const moveMod = e.target.closest('[data-move-module]');
+      if (moveMod) {
+        const id = moveMod.dataset.moveModule;
+        const dir = Number(moveMod.dataset.dir);
+        const idx = state.moduleOrder.indexOf(id);
+        const target = idx + dir;
+        if (idx >= 0 && target >= 0 && target < state.moduleOrder.length) {
+          [state.moduleOrder[idx], state.moduleOrder[target]] = [state.moduleOrder[target], state.moduleOrder[idx]];
+          commit();
+        }
+        return;
+      }
+
+      // AI 快捷提问
+      const aiPromptBtn = e.target.closest('[data-ai-prompt]');
+      if (aiPromptBtn) { sendAiMessage(aiPromptBtn.dataset.aiPrompt); return; }
+
+      // 指令面板按钮
+      const cmdAdd = e.target.closest('[data-cmd-add-task]');
+      if (cmdAdd) { addQuickTask(cmdAdd.dataset.cmdAddTask); closeCmd(); return; }
+
+      const cmdAi = e.target.closest('[data-cmd-ask-ai]');
+      if (cmdAi) { closeCmd(); switchTab('ai'); sendAiMessage(cmdAi.dataset.cmdAskAi); return; }
+
+      const cmdMod = e.target.closest('[data-cmd-module]');
+      if (cmdMod) { closeCmd(); openModal(cmdMod.dataset.cmdModule); return; }
+
+      // 通用动作
+      const actEl = e.target.closest('[data-action]');
+      if (actEl) {
+        const act = actEl.dataset.action;
+        if (act === 'go-ai') switchTab('ai');
+        if (act === 'go-settings') switchTab('settings');
+        if (act === 'toggle-reorder') { reorderMode = !reorderMode; renderToday(); }
+        if (act === 'toggle-theme') {
+          const order = ['auto', 'light', 'dark'];
+          state.theme = order[(order.indexOf(state.theme) + 1) % order.length];
+          applyTheme(); commit();
+          toast(state.theme === 'auto' ? '已开启昼夜天光自动流转' : state.theme === 'dark' ? '已切至深空极光主题' : '已切至浅色液态玻璃');
+        }
+        if (act === 'open-poster') openModal('daily-poster');
+        if (act === 'save-poster') {
+          const cvs = $('#daily-poster-canvas');
+          if (cvs && cvs.toDataURL) {
+            const a = document.createElement('a');
+            a.href = cvs.toDataURL('image/png');
+            a.download = `wisdom-recap-${today}.png`;
+            a.click();
+            toast('已保存今日复盘海报 PNG');
+          }
+        }
+        if (act === 'sync-real-weather') {
+          toast('正在定位与同步实时气象…');
+          const applyWeather = async (lat, lon, cityHint) => {
+            try {
+              const realW = await D.fetchRealWeather(lat, lon);
+              const cityName = cityHint || await D.reverseGeocodeCity(lat, lon);
+              if (cityName) realW.city = cityName;
+              state.weather = realW;
+              commit();
+              if (activeModal === 'weather') renderModalContent();
+              petCelebrate(`已同步真实天气：${realW.temperature}°C ${realW.condition} 🌤`);
+              toast('真实天气已更新' + (cityName ? ' · ' + cityName : ''));
+            } catch (err) {
+              toast('同步天气失败：' + (err.message || '网络不可用'));
+            }
+          };
+          if (navigator.geolocation) {
+            navigator.geolocation.getCurrentPosition(
+              (pos) => applyWeather(pos.coords.latitude, pos.coords.longitude),
+              async () => {
+                const ip = await D.ipLocation();
+                if (ip) applyWeather(ip.lat, ip.lon, ip.city);
+                else toast('定位失败，可在下方手动修改城市与实况');
+              },
+              { timeout: 8000 }
+            );
+          } else {
+            const ip = await D.ipLocation();
+            if (ip) applyWeather(ip.lat, ip.lon, ip.city);
+            else toast('当前浏览器不支持定位，可在下方手动修改实况');
+          }
+        }
+        if (act === 'clear-wardrobe-photo') { wardrobePhoto = null; renderModalContent(); }
+        if (act === 'week-prev') { state.work.weekNumber = Math.max(1, (state.work.weekNumber || 1) - 1); commit(); renderModalContent(); }
+        if (act === 'week-next') { state.work.weekNumber = (state.work.weekNumber || 1) + 1; commit(); renderModalContent(); }
+
+        if (act === 'import-course-text') {
+          const ta = $('#course-import-text');
+          const text = ta ? ta.value : '';
+          if (!text.trim()) { toast('先粘贴课表文本再解析'); return; }
+          const r = D.parseCourseText(text);
+          const box = $('#course-import-result');
+          if (r.drafts.length === 0) {
+            if (box) box.innerHTML = '❌ 一条都没读出来' + (r.errors.length ? '：<br/>' + r.errors.slice(0, 5).map(esc).join('<br/>') : '');
+            toast('没有识别出课程');
+            return;
+          }
+          const added = [];
+          for (const d of r.drafts) {
+            const dup = state.work.slots.some(s => s.name === d.name && s.weekday === d.weekday && s.startPeriod === d.startPeriod && s.endPeriod === d.endPeriod);
+            if (!dup) { state.work.slots.push({ id: 'c_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), ...d }); added.push(d); }
+          }
+          const dupCount = r.drafts.length - added.length;
+          commit(); renderModalContent();
+          if (box) box.innerHTML = '✅ 已导入 ' + added.length + ' 条' + (dupCount ? '，跳过重复 ' + dupCount + ' 条' : '') + (r.errors.length ? '<br/>⚠️ 另有 ' + r.errors.length + ' 行没读懂：' + r.errors.slice(0, 3).map(esc).join('；') : '');
+          toast('课表导入完成：' + added.length + ' 条');
+        }
+
+        if (act === 'gen-periods') {
+          const first = D.timeToMinutes(($('#period-first') || {}).value);
+          const minutes = Number(($('#period-minutes') || {}).value || 45);
+          const breakM = Number(($('#period-break') || {}).value || 10);
+          const count = Number(($('#period-count') || {}).value || 8);
+          if (first == null) { toast('第一节上课时间写法不对，例如 08:00'); return; }
+          const gen = D.generateSchedule(first, minutes, breakM, count);
+          const editor = $('#period-editor');
+          if (editor) editor.innerHTML = gen.starts.map((s, i) => `<div class="period-row"><span>第${i + 1}节</span><input class="glass-input" data-period-start="${i}" value="${D.minutesToTime(s)}" /></div>`).join('');
+          toast('已按参数铺满节次，检查后点「保存作息」');
+        }
+
+        if (act === 'save-periods') {
+          const minutes = Number(($('#period-minutes') || {}).value || 45);
+          const inputs = $$('#period-editor [data-period-start]');
+          const starts = inputs.map(inp => D.timeToMinutes(inp.value));
+          if (starts.some(s => s == null)) { toast('有节次时间写法不对，例如 08:00'); return; }
+          const check = D.checkPeriods(starts, minutes);
+          if (check.blocking.length) { toast('作息有问题：' + check.blocking[0]); return; }
+          const beyond = D.coursesBeyond(state.work.slots, starts.length);
+          state.work.periodStarts = starts.map(s => D.minutesToTime(s));
+          state.work.periodMinutes = minutes;
+          commit(); renderModalContent();
+          if (check.warnings.length) toast('已保存（提示：' + check.warnings[0] + '）');
+          else if (beyond.length) toast('已保存，但注意：' + beyond[0] + ' 超出新作息节数');
+          else toast('作息已保存');
+        }
+
+        if (act === 'toggle-notify') {
+          if (typeof Notification === 'undefined') { toast('当前环境不支持桌面通知'); return; }
+          if (!state.notificationsEnabled) {
+            const perm = await Notification.requestPermission();
+            if (perm === 'granted') {
+              state.notificationsEnabled = true;
+              new Notification('个人智慧平台 · 提醒已开启', { body: '小智会在专注结束或重要计划节点提醒你 ~' });
+              commit(); toast('已开启桌面提醒');
+            } else {
+              toast('通知权限未授予');
+            }
+          } else {
+            state.notificationsEnabled = false;
+            commit(); toast('已关闭桌面提醒');
+          }
+        }
+        if (act === 'open-zen') openZenFocus();
+        if (act === 'close-zen') closeZenFocus();
+        if (act === 'toggle-rain-noise') toggleAmbientRain();
+        if (act === 'open-breath') openBreathingOrb();
+        if (act === 'close-breath') closeBreathingOrb();
+        if (act === 'log-breath') {
+          state.entertainment.logs[today] = { activity: '4-7-8 呼吸冥想放松', note: `完成 ${breathState.cycles + 1} 轮呼吸` };
+          closeBreathingOrb();
+          commit();
+          petCelebrate('呼吸平稳下来了，精神状态 +10% 🫧');
+          toast('已记录本次呼吸放松');
+        }
+        if (act === 'edit-name') {
+          const name = prompt('修改首页问候称呼：', state.userName);
+          if (name && name.trim()) { state.userName = name.trim(); commit(); toast('称呼已更新'); }
+        }
+        if (act === 'quick-add-task') openModal('tasks');
+        if (act === 'cycle-meal') { state.meals.variant = (state.meals.variant + 1) % D.MEAL_PLANS.length; commit(); toast('已切换今日食谱方案'); }
+        if (act === 'cycle-fitness') { state.fitness.variant = (state.fitness.variant + 1) % D.FITNESS_VARIANTS.length; commit(); toast('已切换今日训练方案'); }
+        if (act === 'cycle-outfit') { state.wardrobe.variant = (state.wardrobe.variant || 0) + 1; commit(); if (activeModal) renderModalContent(); toast('已为你换一套穿搭'); }
+        if (act === 'cycle-sleep-ritual') { state.sleep.variant = (state.sleep.variant || 0) + 1; commit(); renderModalContent(); }
+        if (act === 'new-custom-module') openModal('new-custom');
+        if (act === 'clear-ai') { state.aiMessages = state.aiMessages.slice(0, 1); commit(); toast('已清空对话历史'); }
+        if (act === 'trigger-import') $('#backup-file-input').click();
+        if (act === 'export-plain') {
+          downloadFile(`wisdom-backup-${today}.json`, JSON.stringify({ exportedAt: new Date().toISOString(), app: 'wisdom_platform', data: state }, null, 2));
+          toast('已导出明文 JSON 备份');
+        }
+        if (act === 'load-demo') { state = D.createDemoState(); applyTheme(); closeModal(); commit(); toast('已恢复完整演示数据'); }
+        if (act === 'clear-all-data') {
+          if (confirm('确定清空全部业务数据吗？此操作无法撤销。')) {
+            state = D.createEmptyState(); closeModal(); commit(); toast('已清空业务数据');
+          }
+        }
+        if (act === 'toggle-fitness-timer') {
+          if (fitnessTimer.running) {
+            clearInterval(fitnessTimer.interval);
+            fitnessTimer.interval = null;
+            fitnessTimer.running = false;
+            renderModalContent();
+          } else {
+            fitnessTimer.running = true;
+            fitnessTimer.interval = setInterval(() => {
+              fitnessTimer.seconds += 1;
+              const clk = $('#fitness-timer-clock');
+              if (clk) {
+                clk.textContent = `${String(Math.floor(fitnessTimer.seconds / 60)).padStart(2, '0')}:${String(fitnessTimer.seconds % 60).padStart(2, '0')}`;
+              }
+            }, 1000);
+            renderModalContent();
+          }
+        }
+        if (act === 'finish-fitness') {
+          if (fitnessTimer.interval) { clearInterval(fitnessTimer.interval); fitnessTimer.interval = null; fitnessTimer.running = false; }
+          const plan = D.FITNESS_VARIANTS[(state.fitness.variant || 0) % D.FITNESS_VARIANTS.length];
+          const mins = Math.max(1, Math.round(fitnessTimer.seconds / 60) || plan.minutes);
+          state.fitness.logs[today] = { done: true, minutes: mins, calories: plan.calories, intensity: plan.intensity };
+          fitnessTimer.seconds = 0;
+          commit(); renderModalContent();
+          fxApi.burst(e.clientX, e.clientY);
+          playTone('celebrate');
+          petCelebrate(`练完 ${mins} 分钟，多巴胺拉满 💪🔥`);
+          toast(`训练完成！已记录 ${mins} 分钟`);
+        }
+        return;
+      }
+
+      // 打开模块详情抽屉
+      const modalTrigger = e.target.closest('[data-open-modal]');
+      if (modalTrigger) {
+        openModal(modalTrigger.dataset.openModal);
+      }
+    });
+
+    // 表单提交委托
+    document.addEventListener('submit', async (e) => {
+      const form = e.target;
+      const today = D.todayKey();
+
+      if (form.id === 'ai-chat-form') {
+        e.preventDefault();
+        const inp = $('#ai-chat-input');
+        const txt = inp.value;
+        inp.value = '';
+        await sendAiMessage(txt);
+        return;
+      }
+
+      if (form.id === 'weather-edit-form') {
+        e.preventDefault();
+        const fd = new FormData(form);
+        state.weather.city = String(fd.get('city') || state.weather.city).trim();
+        state.weather.condition = String(fd.get('condition') || state.weather.condition).trim();
+        state.weather.temperature = Number(fd.get('temp') || state.weather.temperature);
+        state.weather.precip = Number(fd.get('precip') || 0);
+        commit(); renderModalContent(); toast('天气实况已更新');
+        return;
+      }
+
+      if (form.id === 'sleep-form') {
+        e.preventDefault();
+        const fd = new FormData(form);
+        state.sleep.logs[today] = { hours: Number(fd.get('hours')), wakeTime: String(fd.get('wakeTime')) };
+        state.sleep.wakeTime = String(fd.get('wakeTime'));
+        state.sleep.targetHours = Number(fd.get('target')) || 8;
+        commit(); renderModalContent(); toast('睡眠记录已保存并重算建议');
+        return;
+      }
+
+      if (form.id === 'task-add-form') {
+        e.preventDefault();
+        const fd = new FormData(form);
+        const title = String(fd.get('title') || '').trim();
+        if (!title) return;
+        const dueTime = String(fd.get('dueTime') || '').trim();
+        let dueAt = null;
+        if (dueTime) {
+          const [h, m] = dueTime.split(':').map(Number);
+          const d = new Date(); d.setHours(h, m, 0, 0);
+          dueAt = d.toISOString();
+        }
+        state.tasks.unshift({
+          id: 't_' + Date.now(),
+          title,
+          category: String(fd.get('category') || 'life'),
+          priority: Number(fd.get('priority') || 2),
+          done: false,
+          dueAt,
+        });
+        commit(); renderModalContent(); toast('已添加新事项');
+        return;
+      }
+
+      if (form.id === 'med-add-form') {
+        e.preventDefault();
+        const fd = new FormData(form);
+        state.medicines.push({
+          id: 'med_' + Date.now(),
+          name: String(fd.get('name')).trim(),
+          dose: String(fd.get('dose') || '').trim(),
+          time: String(fd.get('time') || '08:00'),
+          takenDates: {},
+        });
+        commit(); renderModalContent(); toast('已添加常备药');
+        return;
+      }
+
+      if (form.id === 'memo-add-form') {
+        e.preventDefault();
+        const fd = new FormData(form);
+        state.memos.unshift({
+          id: 'm_' + Date.now(),
+          title: String(fd.get('title') || '').trim(),
+          content: String(fd.get('content') || '').trim(),
+          pinned: false,
+          updatedAt: new Date().toISOString(),
+        });
+        commit(); renderModalContent(); toast('备忘已保存');
+        return;
+      }
+
+      if (form.id === 'course-add-form') {
+        e.preventDefault();
+        const fd = new FormData(form);
+        const name = String(fd.get('name')).trim();
+        const weeksRaw = String(fd.get('weeks') || '').trim();
+        const weeks = D.parseWeeks(weeksRaw);
+        if (weeks.isEmpty || weeks.badTokens.length) { toast('周数写法看不懂，示例：1-16 或 1-5,7-11单'); return; }
+        state.work.slots.push({
+          id: 'c_' + Date.now(),
+          name,
+          teacher: String(fd.get('teacher') || '').trim(),
+          location: String(fd.get('location') || '').trim(),
+          weekday: Number(fd.get('weekday') || 1),
+          startPeriod: Number(fd.get('start') || 1),
+          endPeriod: Number(fd.get('end') || 2),
+          color: D.colorForCourse(name),
+          weeks: weeks.canonical,
+        });
+        commit(); renderModalContent(); toast('课程已加入课表');
+        return;
+      }
+
+      if (form.id === 'wardrobe-add-form') {
+        e.preventDefault();
+        const fd = new FormData(form);
+        state.wardrobe.items.push({
+          id: 'w_' + Date.now(),
+          name: String(fd.get('name')).trim(),
+          category: String(fd.get('category') || 'top'),
+          color: String(fd.get('color') || '百搭'),
+          colorHex: '#D8DDE6',
+          warmth: Number(fd.get('warmth') || 3),
+          wearCount: 0,
+          image: wardrobePhoto || null,
+        });
+        wardrobePhoto = null;
+        commit(); renderModalContent(); toast('已收入衣橱');
+        return;
+      }
+
+      if (form.id === 'period-form') {
+        e.preventDefault();
+        const fd = new FormData(form);
+        state.period.lastStartDate = String(fd.get('startDate'));
+        state.period.cycleLength = Number(fd.get('cycleLength') || 28);
+        commit(); renderModalContent(); toast('生理期记录已更新');
+        return;
+      }
+
+      if (form.id === 'ent-form') {
+        e.preventDefault();
+        const fd = new FormData(form);
+        state.entertainment.logs[today] = {
+          activity: String(fd.get('activity')).trim(),
+          note: String(fd.get('note') || '').trim(),
+        };
+        commit(); renderModalContent(); toast('已记录今日放松');
+        return;
+      }
+
+      if (form.id === 'custom-add-form') {
+        e.preventDefault();
+        const fd = new FormData(form);
+        state.customModules.push({
+          id: 'cm_' + Date.now(),
+          name: String(fd.get('name')).trim(),
+          icon: String(fd.get('icon') || 'star'),
+          color: String(fd.get('color') || '#0E7490'),
+          checkIns: {},
+        });
+        closeModal(); commit(); toast('已创建自定义模块');
+        return;
+      }
+
+      if (form.id === 'ai-settings-form') {
+        e.preventDefault();
+        const fd = new FormData(form);
+        state.aiConfig.mode = String(fd.get('mode') || 'local');
+        state.aiConfig.baseUrl = String(fd.get('baseUrl') || '').trim();
+        state.aiConfig.model = String(fd.get('model') || '').trim();
+        state.aiConfig.apiKey = String(fd.get('apiKey') || '').trim();
+        state.aiConfig.includeContext = !!fd.get('includeContext');
+        state.aiConfig.includePeriod = !!fd.get('includePeriod');
+        closeModal(); commit(); toast('小智配置已保存');
+        return;
+      }
+
+      if (form.id === 'export-enc-form') {
+        e.preventDefault();
+        const fd = new FormData(form);
+        const p1 = String(fd.get('p1') || '');
+        const p2 = String(fd.get('p2') || '');
+        if (p1.length < 8) { toast('口令至少需要 8 位'); return; }
+        if (p1 !== p2) { toast('两次输入的口令不一致'); return; }
+        const encrypted = await D.encryptBackup(state, p1);
+        downloadFile(`wisdom-backup-${today}.wplat`, encrypted);
+        closeModal();
+        toast('已导出 AES-GCM 加密备份');
+      }
+    });
+
+    // 文件恢复备份
+    $('#course-file-input').addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file) return;
+      const text = await file.text();
+      const r = D.parseCourseText(text);
+      const box = $('#course-import-result');
+      const ta = $('#course-import-text');
+      if (ta) ta.value = text;
+      if (r.drafts.length === 0) {
+        if (box) box.innerHTML = '❌ 一条都没读出来' + (r.errors.length ? '：<br/>' + r.errors.slice(0, 5).map(esc).join('<br/>') : '');
+        toast('没有识别出课程');
+        return;
+      }
+      const added = [];
+      for (const d of r.drafts) {
+        const dup = state.work.slots.some(s => s.name === d.name && s.weekday === d.weekday && s.startPeriod === d.startPeriod && s.endPeriod === d.endPeriod);
+        if (!dup) { state.work.slots.push({ id: 'c_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), ...d }); added.push(d); }
+      }
+      commit(); renderModalContent();
+      if (box) box.innerHTML = '✅ 已从文件导入 ' + added.length + ' 条课程';
+      toast('文件导入完成：' + added.length + ' 条');
+    });
+
+    $('#wardrobe-photo-input').addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file) return;
+      try {
+        wardrobePhoto = await fileToThumb(file, 240);
+        if (activeModal === 'wardrobe') renderModalContent();
+        toast('照片已就绪，填写信息后点「收入衣橱」');
+      } catch (_) {
+        toast('读取图片失败');
+      }
+    });
+
+    document.addEventListener('input', (e) => {
+      if (e.target && e.target.id === 'fitness-search-input') {
+        fitnessSearch.q = e.target.value;
+        renderModalContent();
+        const inp = $('#fitness-search-input');
+        if (inp) { inp.focus(); const len = inp.value.length; inp.setSelectionRange(len, len); }
+      }
+    });
+
+    $('#backup-file-input').addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file) return;
+      const text = await file.text();
+      try {
+        const parsed = JSON.parse(text);
+        let restoredData = null;
+        if (parsed.format === 'wisdom-platform-encrypted-v1') {
+          const pwd = prompt('这是一个加密备份文件，请输入导出时设置的口令：');
+          if (!pwd) return;
+          restoredData = await D.decryptBackup(text, pwd);
+        } else if (parsed.data && parsed.app === 'wisdom_platform') {
+          restoredData = parsed.data;
+        } else {
+          throw new Error('未能识别的备份格式');
+        }
+        if (!confirm('确认从备份恢复吗？这将覆盖当前浏览器中全部本地数据。')) return;
+        state = Object.assign(D.createDemoState(), restoredData);
+        applyTheme();
+        commit();
+        toast('备份恢复成功！');
+      } catch (err) {
+        toast('恢复失败：' + (err.message || '口令错误或文件损坏'));
+      }
+    });
+  }
+
+  function addQuickTask(title) {
+    state.tasks.unshift({
+      id: 't_' + Date.now(),
+      title,
+      category: 'life',
+      priority: 2,
+      done: false,
+      dueAt: null,
+    });
+    commit();
+    toast(`已快添待办「${title}」`);
+  }
+
+  function toggleTask(id, ev) {
+    const t = state.tasks.find(x => x.id === id);
+    if (!t) return;
+    t.done = !t.done;
+    commit();
+    if (activeModal === 'tasks') renderModalContent();
+    if (t.done) {
+      fxApi.burst(ev?.clientX, ev?.clientY);
+      playTone('celebrate');
+      petCelebrate(`搞定「${t.title}」！离今日清空又近一步 ✨`);
+    } else {
+      playTone('pop');
+    }
+    toast(t.done ? `已完成「${t.title}」` : `已恢复「${t.title}」`);
+  }
+
+  function toggleMedicine(id, ev) {
+    const today = D.todayKey();
+    const med = state.medicines.find(m => m.id === id);
+    if (!med) return;
+    med.takenDates = med.takenDates || {};
+    med.takenDates[today] = !med.takenDates[today];
+    commit();
+    if (activeModal === 'medicine') renderModalContent();
+    if (med.takenDates[today]) {
+      fxApi.burst(ev?.clientX, ev?.clientY);
+      playTone('celebrate');
+      petCelebrate(`乖乖吃过「${med.name}」啦，照顾好自己 💊`);
+    } else {
+      playTone('pop');
+    }
+    toast(med.takenDates[today] ? `已打卡服药：${med.name}` : `已取消服药打卡：${med.name}`);
+  }
+
+  function switchTab(tab) {
+    activeTab = tab;
+    playTone('pop');
+    $$('.dock-item').forEach(btn => btn.classList.toggle('active', btn.dataset.tab === tab));
+    $$('.tab-view').forEach(sec => sec.classList.toggle('active', sec.id === `view-${tab}`));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    renderAll();
+  }
+
+  /* ---------- 活的「小智」液态玻璃伴生精灵控制器 ---------- */
+  function petSay(text, duration = 4200) {
+    petUi.bubble = text;
+    if (petUi.bubbleTimer) clearTimeout(petUi.bubbleTimer);
+    renderPet();
+    petUi.bubbleTimer = setTimeout(() => {
+      petUi.bubble = '';
+      renderPet();
+    }, duration);
+  }
+
+  function petCelebrate(text) {
+    state.pet = state.pet || { xRatio: 0.92, yRatio: 0.76, hidden: false, energy: 82, intimacy: 15 };
+    state.pet.intimacy = (state.pet.intimacy || 0) + 1;
+    D.saveState(state);
+    petUi.mood = 'happy';
+    petSay(text, 4000);
+    setTimeout(() => {
+      petUi.mood = 'idle';
+      renderPet();
+    }, 900);
+  }
+
+  function togglePomodoro() {
+    if (pomo.running) {
+      clearInterval(pomo.interval);
+      pomo.interval = null;
+      pomo.running = false;
+      petSay('番茄专注已暂停，随时可以继续 🍅');
+      renderPet();
+      return;
+    }
+    if (pomo.remaining <= 0) pomo.remaining = 25 * 60;
+    pomo.running = true;
+    petSay('戴上耳机陪你专注 25 分钟，加油！🎧');
+    pomo.interval = setInterval(() => {
+      pomo.remaining -= 1;
+      if (pomo.remaining <= 0) {
+        clearInterval(pomo.interval);
+        pomo.interval = null;
+        pomo.running = false;
+        pomo.remaining = 25 * 60;
+        playTone('celebrate');
+        if (state.notificationsEnabled && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+          try { new Notification('🍅 25 分钟番茄专注完成！', { body: '小智提醒你：站起来喝口水休息一下 ~' }); } catch (_) {}
+        }
+        const root = $('#pet-root');
+        if (root && root.getBoundingClientRect) {
+          const r = root.getBoundingClientRect();
+          fxApi.burst(r.left + 36, r.top + 36);
+        }
+        petCelebrate('25 分钟专注完成！站起来喝口水放松一下吧 🎉');
+        if (pomo.zenOpen) renderZenCurtain();
+      } else {
+        const mm = String(Math.floor(pomo.remaining / 60)).padStart(2, '0');
+        const ss = String(pomo.remaining % 60).padStart(2, '0');
+        const pill = $('#pet-pomo-pill');
+        if (pill) pill.textContent = `🍅 ${mm}:${ss}`;
+        const zenClk = $('#zen-timer-clock');
+        if (zenClk) zenClk.textContent = `${mm}:${ss}`;
+      }
+    }, 1000);
+    renderPet();
+    if (pomo.zenOpen) renderZenCurtain();
+  }
+
+  /* ---------- 心流专注护幕 + Web Audio 合成轻雨白噪音 ---------- */
+  function toggleAmbientRain() {
+    if (rainNoise.playing) {
+      try { rainNoise.src && rainNoise.src.stop(); } catch (_) {}
+      rainNoise.playing = false;
+      rainNoise.src = null;
+      if (pomo.zenOpen) renderZenCurtain();
+      toast('已关闭雨声白噪音');
+      return;
+    }
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) { toast('当前浏览器不支持音频合成'); return; }
+      if (!audioCtx) audioCtx = new AC();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const bufferSize = audioCtx.sampleRate * 2;
+      const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+      const output = buffer.getChannelData(0);
+      let b0 = 0, b1 = 0, b2 = 0;
+      for (let i = 0; i < bufferSize; i++) {
+        const white = Math.random() * 2 - 1;
+        b0 = 0.99765 * b0 + white * 0.099046;
+        b1 = 0.96300 * b1 + white * 0.296516;
+        b2 = 0.57000 * b2 + white * 1.052691;
+        output[i] = (b0 + b1 + b2 + white * 0.18) * 0.04;
+      }
+      const src = audioCtx.createBufferSource();
+      src.buffer = buffer;
+      src.loop = true;
+      const filter = audioCtx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 1100;
+      const gain = audioCtx.createGain();
+      gain.gain.value = 0.35;
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(audioCtx.destination);
+      src.start();
+      rainNoise = { playing: true, src, gain };
+      if (pomo.zenOpen) renderZenCurtain();
+      toast('已开启轻雨白噪音 🌧');
+    } catch (_) {}
+  }
+
+  function renderZenCurtain() {
+    const el = $('#zen-backdrop');
+    if (!el) return;
+    const tb = D.buildTaskBrief(state.tasks);
+    const focusTask = tb.mustDo[0]?.title || '保持呼吸平稳，专注当下这一刻';
+    const mm = String(Math.floor(pomo.remaining / 60)).padStart(2, '0');
+    const ss = String(pomo.remaining % 60).padStart(2, '0');
+    el.innerHTML = `
+      <div class="glass-card zen-card">
+        <span class="soft-tag">🎧 心流专注护幕 · 降噪模式</span>
+        <div class="zen-timer" id="zen-timer-clock">${mm}:${ss}</div>
+        <div style="font-size:15.5px;font-weight:700;line-height:1.45;">当前聚焦：${esc(focusTask)}</div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;">
+          <button type="button" class="glass-btn accent" data-pet-act="pomo">${pomo.running ? '⏸ 暂停专注' : '▶ 开始专注'}</button>
+          <button type="button" class="glass-btn" data-action="toggle-rain-noise">${rainNoise.playing ? '🌧 雨声白噪音：开' : '🌧 轻雨白噪音：关'}</button>
+          <button type="button" class="glass-btn" data-action="close-zen">退出护幕</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function openZenFocus() {
+    closeModal();
+    pomo.zenOpen = true;
+    const el = $('#zen-backdrop');
+    if (el) { el.classList.remove('hidden'); renderZenCurtain(); }
+    if (!pomo.running) togglePomodoro();
+  }
+
+  function closeZenFocus() {
+    pomo.zenOpen = false;
+    const el = $('#zen-backdrop');
+    if (el) el.classList.add('hidden');
+  }
+
+  /* ---------- 4-7-8 助眠呼吸解压引导球 ---------- */
+  function renderBreathingOrb() {
+    const el = $('#breath-backdrop');
+    if (!el) return;
+    el.innerHTML = `
+      <div class="glass-card zen-card">
+        <span class="soft-tag">🫧 4-7-8 节律呼吸 · 放松神经</span>
+        <div class="breath-orb ${breathState.phase}" id="breath-orb-el">${esc(breathState.label)}</div>
+        <div style="font-size:13px;color:var(--text-secondary);">已完成 <strong>${breathState.cycles}</strong> 轮 · 跟随光球膨胀吸气、定格屏息、缓缓收缩呼气</div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;">
+          <button type="button" class="glass-btn accent" data-action="log-breath">完成并记入今日放松</button>
+          <button type="button" class="glass-btn" data-action="close-breath">收起</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function runBreathCycle() {
+    if (!breathState.active) return;
+    breathState.phase = 'inhale';
+    breathState.label = '吸气 4 秒';
+    playTone('pet');
+    renderBreathingOrb();
+    breathState.timer = setTimeout(() => {
+      if (!breathState.active) return;
+      breathState.phase = 'hold';
+      breathState.label = '屏息 7 秒';
+      renderBreathingOrb();
+      breathState.timer = setTimeout(() => {
+        if (!breathState.active) return;
+        breathState.phase = 'exhale';
+        breathState.label = '呼气 8 秒';
+        playTone('pop');
+        renderBreathingOrb();
+        breathState.timer = setTimeout(() => {
+          if (!breathState.active) return;
+          breathState.cycles += 1;
+          runBreathCycle();
+        }, 8000);
+      }, 7000);
+    }, 4000);
+  }
+
+  function openBreathingOrb() {
+    closeModal();
+    breathState = { active: true, timer: null, phase: 'inhale', label: '吸气 4 秒', cycles: 0 };
+    const el = $('#breath-backdrop');
+    if (el) el.classList.remove('hidden');
+    runBreathCycle();
+  }
+
+  function closeBreathingOrb() {
+    breathState.active = false;
+    if (breathState.timer) clearTimeout(breathState.timer);
+    const el = $('#breath-backdrop');
+    if (el) el.classList.add('hidden');
+  }
+
+  /* ---------- 今日玻璃日结海报 Canvas 绘制 ---------- */
+  function drawPosterCanvas(pulse, sp, brief, moodLabel) {
+    const cvs = $('#daily-poster-canvas');
+    if (!cvs || !cvs.getContext) return;
+    const ctx = cvs.getContext('2d');
+    const W = cvs.width, H = cvs.height;
+    const g = ctx.createLinearGradient(0, 0, W, H);
+    g.addColorStop(0, '#eef3fb');
+    g.addColorStop(0.5, '#f6efff');
+    g.addColorStop(1, '#e7f8f7');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+
+    const drawBlob = (x, y, r, color) => {
+      const rg = ctx.createRadialGradient(x, y, 0, x, y, r);
+      rg.addColorStop(0, color);
+      rg.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = rg;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    };
+    drawBlob(120, 90, 220, 'rgba(139,123,255,0.32)');
+    drawBlob(650, 380, 240, 'rgba(56,189,248,0.28)');
+
+    ctx.fillStyle = 'rgba(255,255,255,0.74)';
+    ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(36, 36, W - 72, H - 72, 28);
+    else ctx.rect(36, 36, W - 72, H - 72);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#0e7490';
+    ctx.font = 'bold 16px sans-serif';
+    ctx.fillText(`个人智慧平台 · ${D.todayKey()}`, 68, 86);
+
+    ctx.fillStyle = '#1a2130';
+    ctx.font = 'bold 34px sans-serif';
+    ctx.fillText(`${state.userName} 的今日复盘`, 68, 134);
+
+    ctx.fillStyle = '#515f71';
+    ctx.font = 'bold 18px sans-serif';
+    ctx.fillText(`今日状态：${moodLabel}    ·    综合完成度：${pulse.pct}% (${pulse.completed}/${pulse.total})`, 68, 178);
+
+    ctx.fillStyle = '#1a2130';
+    ctx.font = 'bold 20px sans-serif';
+    ctx.fillText(`昨晚睡眠：${sp.log ? sp.log.hours + ' 小时' : '未记'}    |    当前天气：${state.weather.temperature}°C ${state.weather.condition}`, 68, 228);
+
+    ctx.fillStyle = '#515f71';
+    ctx.font = '16px sans-serif';
+    const maxChars = 34;
+    const lines = [];
+    for (let i = 0; i < brief.length; i += maxChars) lines.push(brief.slice(i, i + maxChars));
+    lines.slice(0, 3).forEach((ln, idx) => ctx.fillText(ln, 68, 284 + idx * 28));
+
+    ctx.fillStyle = '#6b57d6';
+    ctx.font = 'bold 15px sans-serif';
+    ctx.fillText(`✦ 小智伴生精灵 · 亲密度 ${state.pet?.intimacy || 15} · LOCAL-FIRST`, 68, 396);
+  }
+
+  function getPetCoords() {
+    const p = state.pet || { xRatio: 0.92, yRatio: 0.76 };
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 800;
+    const size = p.hidden ? 48 : 78;
+    const x = Math.max(12, Math.min(vw - size - 12, p.xRatio * vw));
+    const y = Math.max(70, Math.min(vh - size - 88, p.yRatio * vh));
+    return { x, y, onRight: x > vw / 2 };
+  }
+
+  function renderPet() {
+    const root = $('#pet-root');
+    if (!root) return;
+    const p = state.pet || { xRatio: 0.92, yRatio: 0.76, hidden: false, energy: 82, intimacy: 15 };
+    const { x, y, onRight } = getPetCoords();
+    root.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
+
+    if (p.hidden) {
+      root.innerHTML = `<button type="button" class="pet-mini-orb" id="pet-restore-btn" title="呼唤小智桌宠">✦</button>`;
+      return;
+    }
+
+    const hour = new Date().getHours();
+    const wa = D.buildWeatherAdvice(state.weather);
+    const pulse = D.computeDailyPulse(state);
+    const evolved = pulse.pct >= 80;
+    const accessory = pomo.running ? '🎧' : evolved ? '👑' : wa.umbrella ? '☔' : (hour >= 23 || hour < 5) ? '🌙' : pulse.pct < 35 ? '💧' : '✦';
+    const alignCls = onRight ? 'align-right' : 'align-left';
+    const eyeCls = petUi.mood === 'happy' ? 'happy-arc' : petUi.blink ? 'blink' : '';
+    const mm = String(Math.floor(pomo.remaining / 60)).padStart(2, '0');
+    const ss = String(pomo.remaining % 60).padStart(2, '0');
+
+    root.innerHTML = `
+      <div class="pet-stage">
+        ${petUi.bubble ? `
+          <div class="pet-bubble ${alignCls}">
+            <div class="pet-bubble-meta">
+              <span>小智${evolved ? ' 👑进化态' : ''} · 亲密 ${p.intimacy || 15}</span>
+              <span>⚡ ${p.energy || 82}%</span>
+            </div>
+            <div>${esc(petUi.bubble)}</div>
+          </div>
+        ` : ''}
+
+        ${petUi.menuOpen ? `
+          <div class="pet-menu ${alignCls}">
+            <button type="button" class="pet-menu-btn" data-pet-act="feed">🍬 投喂能量糖果 (+5%)</button>
+            <button type="button" class="pet-menu-btn" data-pet-act="zen">🎧 进入心流专注护幕</button>
+            <button type="button" class="pet-menu-btn" data-pet-act="breath">🫧 4-7-8 呼吸解压</button>
+            <button type="button" class="pet-menu-btn" data-pet-act="chat">💬 和小智聊一句</button>
+            <button type="button" class="pet-menu-btn" data-pet-act="cmd">⚡ 快捷记待办</button>
+            <button type="button" class="pet-menu-btn" data-pet-act="hide" style="color:var(--text-tertiary);">🫥 收起成角落光球</button>
+          </div>
+        ` : ''}
+
+        <div class="pet-orb-wrap" id="pet-drag-handle" title="点我摸摸头，可拖拽停靠，也可拖入待办文字">
+          <div class="pet-aura"></div>
+          ${evolved ? '<div class="pet-halo-ring"></div>' : ''}
+          <div class="pet-body ${petUi.mood === 'happy' ? 'happy' : ''} ${evolved ? 'evolved' : ''}" id="pet-body">
+            <span class="pet-accessory">${accessory}</span>
+            <div class="pet-eyes">
+              <div class="pet-eye ${eyeCls}">${eyeCls ? '' : '<div class="pet-pupil"></div>'}</div>
+              <div class="pet-eye ${eyeCls}">${eyeCls ? '' : '<div class="pet-pupil"></div>'}</div>
+            </div>
+            <div class="pet-blush-row">
+              <span class="pet-blush"></span>
+              <span class="pet-mouth ${petUi.mood === 'eating' ? 'open' : ''}"></span>
+              <span class="pet-blush"></span>
+            </div>
+          </div>
+          <button type="button" class="pet-action-dot" id="pet-menu-btn" title="更多互动玩法">⋯</button>
+        </div>
+
+        ${pomo.running ? `<div class="pet-badge-pill" id="pet-pomo-pill">🍅 ${mm}:${ss}</div>` : ''}
+      </div>
+    `;
+  }
+
+  function initCompanionPet() {
+    const root = $('#pet-root');
+    if (!root) return;
+    renderPet();
+
+    // 自然眨眼定时器
+    setInterval(() => {
+      if (petUi.mood !== 'idle' || petUi.dragging || state.pet?.hidden) return;
+      petUi.blink = true;
+      renderPet();
+      setTimeout(() => {
+        petUi.blink = false;
+        renderPet();
+      }, 150);
+    }, 4200);
+
+    // 首次开屏 1.5 秒后友好打招呼
+    setTimeout(() => {
+      if (!state.pet?.hidden && !petUi.bubble) {
+        petSay(D.pickPetThought(state), 4800);
+      }
+    }, 1500);
+
+    let startX = 0, startY = 0, baseX = 0, baseY = 0, moved = false;
+
+    root.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('#pet-menu-btn, .pet-menu, #pet-restore-btn')) return;
+      const handle = e.target.closest('#pet-drag-handle');
+      if (!handle) return;
+      const { x, y } = getPetCoords();
+      startX = e.clientX;
+      startY = e.clientY;
+      baseX = x;
+      baseY = y;
+      moved = false;
+      petUi.dragging = true;
+      root.classList.add('dragging');
+      if (handle.setPointerCapture) handle.setPointerCapture(e.pointerId);
+    });
+
+    root.addEventListener('pointermove', (e) => {
+      if (!petUi.dragging) return;
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      if (Math.hypot(dx, dy) > 6) moved = true;
+      if (!moved) return;
+      const vw = window.innerWidth || 1280;
+      const vh = window.innerHeight || 800;
+      const nx = Math.max(12, Math.min(vw - 88, baseX + dx));
+      const ny = Math.max(70, Math.min(vh - 156, baseY + dy));
+      root.style.transform = `translate3d(${Math.round(nx)}px, ${Math.round(ny)}px, 0)`;
+    });
+
+    root.addEventListener('pointerup', (e) => {
+      if (!petUi.dragging) return;
+      petUi.dragging = false;
+      root.classList.remove('dragging');
+      const vw = window.innerWidth || 1280;
+      const vh = window.innerHeight || 800;
+
+      if (!moved) {
+        // 轻戳摸头！
+        state.pet = state.pet || { xRatio: 0.92, yRatio: 0.76, hidden: false, energy: 82, intimacy: 15 };
+        state.pet.intimacy = (state.pet.intimacy || 0) + 1;
+        D.saveState(state);
+        fxApi.burst(e.clientX, e.clientY, ['#f472b6', '#c084fc', '#38bdf8']);
+        playTone('pet');
+        petUi.mood = 'happy';
+        petSay(D.pickPetThought(state), 4500);
+        setTimeout(() => { petUi.mood = 'idle'; renderPet(); }, 750);
+        return;
+      }
+
+      // 拖拽结束：磁吸贴边并记住比例
+      const nx = Math.max(12, Math.min(vw - 88, baseX + (e.clientX - startX)));
+      const ny = Math.max(70, Math.min(vh - 156, baseY + (e.clientY - startY)));
+      const snapX = nx + 37 > vw / 2 ? vw - 90 : 16;
+      state.pet = state.pet || {};
+      state.pet.xRatio = snapX / vw;
+      state.pet.yRatio = ny / vh;
+      D.saveState(state);
+      playTone('pop');
+      renderPet();
+    });
+
+    root.addEventListener('click', (e) => {
+      if (e.target.closest('#pet-restore-btn')) {
+        state.pet.hidden = false;
+        D.saveState(state);
+        playTone('pet');
+        petCelebrate('我回来啦！随时呼唤我 ~');
+        return;
+      }
+      if (e.target.closest('#pet-menu-btn')) {
+        e.stopPropagation();
+        petUi.menuOpen = !petUi.menuOpen;
+        if (petUi.menuOpen) petUi.bubble = '';
+        playTone('pop');
+        renderPet();
+        return;
+      }
+      const actBtn = e.target.closest('[data-pet-act]');
+      if (actBtn) {
+        const act = actBtn.dataset.petAct;
+        petUi.menuOpen = false;
+        if (act === 'feed') {
+          state.pet.energy = Math.min(100, (state.pet.energy || 80) + 5);
+          state.pet.intimacy = (state.pet.intimacy || 15) + 2;
+          D.saveState(state);
+          petUi.mood = 'eating';
+          const r = root.getBoundingClientRect ? root.getBoundingClientRect() : { left: 400, top: 400 };
+          fxApi.burst(r.left + 36, r.top + 36, ['#fbbf24', '#f472b6', '#34d399']);
+          playTone('celebrate');
+          petSay('啊呜！超甜的能量糖果，活力 +5% 🍬✨', 3800);
+          setTimeout(() => { petUi.mood = 'happy'; renderPet(); }, 350);
+          setTimeout(() => { petUi.mood = 'idle'; renderPet(); }, 1050);
+        } else if (act === 'pomo') {
+          togglePomodoro();
+        } else if (act === 'zen') {
+          openZenFocus();
+        } else if (act === 'breath') {
+          openBreathingOrb();
+        } else if (act === 'chat') {
+          switchTab('ai');
+        } else if (act === 'cmd') {
+          openCmd();
+        } else if (act === 'hide') {
+          state.pet.hidden = true;
+          D.saveState(state);
+          renderPet();
+          toast('小智已收起到角落光球，随时点击唤回');
+        }
+      }
+    });
+
+    // 支持直接把待办或任意文字拖进小智肚子里
+    document.addEventListener('dragstart', (e) => {
+      const row = e.target.closest && e.target.closest('[data-drag-text]');
+      if (row && e.dataTransfer) {
+        e.dataTransfer.setData('text/plain', row.dataset.dragText || '');
+      }
+    });
+    root.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      root.classList.add('drop-ready');
+      if (petUi.mood !== 'eating') { petUi.mood = 'eating'; renderPet(); }
+    });
+    root.addEventListener('dragleave', () => {
+      root.classList.remove('drop-ready');
+      if (petUi.mood === 'eating') { petUi.mood = 'idle'; renderPet(); }
+    });
+    root.addEventListener('drop', (e) => {
+      e.preventDefault();
+      root.classList.remove('drop-ready');
+      const dropped = (e.dataTransfer && e.dataTransfer.getData('text/plain') || '').trim();
+      petUi.mood = 'idle';
+      if (!dropped) { renderPet(); return; }
+      const det = D.detectMemoTime(dropped);
+      state.tasks.unshift({
+        id: 't_' + Date.now(),
+        title: dropped.slice(0, 32),
+        category: 'life',
+        priority: 1,
+        done: false,
+        dueAt: det ? det.iso : null,
+      });
+      commit();
+      playTone('celebrate');
+      const r = root.getBoundingClientRect ? root.getBoundingClientRect() : { left: 400, top: 400 };
+      fxApi.burst(r.left + 36, r.top + 36);
+      petCelebrate(det ? `我吃下啦！识别到「${det.label}」，已排进时间轴 ✨` : `收到「${dropped.slice(0, 14)}」，已帮你标为高优待办！`);
+    });
+
+    window.addEventListener('resize', () => renderPet());
+  }
+
+  function renderAll() {
+    if (activeTab === 'today') renderToday();
+    if (activeTab === 'ai') renderAiPage();
+    if (activeTab === 'modules') renderModulesPage();
+    if (activeTab === 'settings') renderSettingsPage();
+  }
+
+  /* ---------- 启动 ---------- */
+  applyTheme();
+  initAuroraCanvas();
+  initFxCanvas();
+  bindEvents();
+  renderAll();
+  initCompanionPet();
+})();
