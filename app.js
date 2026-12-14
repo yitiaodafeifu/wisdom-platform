@@ -1678,25 +1678,61 @@
     if (activeModal === 'sleep') {
       const sp = D.buildSleepPlan(state.sleep);
       const curHours = sp.log ? sp.log.hours : 7.5;
+      const screenSleep = ensureScreenSleep();
+      const screenOn = screenSleep.enabled !== false;
+      const recentSessions = (screenSleep.sessions || []).slice().sort((a, b) => b.start - a.start).slice(0, 8);
       const sleepChart = [];
       for (let i = 6; i >= 0; i--) {
         const dk = D.addDaysKey(-i);
         const lg = state.sleep.logs[dk];
         sleepChart.push({ label: dk.slice(5), value: lg ? (lg.hours || 0) : 0 });
       }
-      titleWrap.innerHTML = `${iconChipHtml('sleep', '#7E6FA8')}<div><div style="font-size:16px;font-weight:750;">睡眠管理</div><div style="font-size:12px;color:var(--text-secondary);">昨晚复盘与今晚入睡计划</div></div>`;
+      titleWrap.innerHTML = `${iconChipHtml('sleep', '#7E6FA8')}<div><div style="font-size:16px;font-weight:750;">睡眠管理</div><div style="font-size:12px;color:var(--text-secondary);">${sp.log && sp.log.source === 'screen' ? '屏幕自动监测 · ' : ''}昨晚复盘与今晚入睡计划</div></div>`;
       body.innerHTML = `
+        <div class="detail-section">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+            <h4 style="margin:0;">屏幕亮灭自动监测睡眠</h4>
+            <button type="button" class="mini-chip-btn ${screenOn ? 'primary' : ''}" data-action="toggle-screen-sleep">${screenOn ? '已开启 · 点此关闭' : '已关闭 · 点此开启'}</button>
+          </div>
+          <div style="font-size:12px;color:var(--text-secondary);line-height:1.7;">
+            • 手机锁屏 / 切到后台算「熄屏」；亮屏回到页面算「亮屏」。<br/>
+            • 夜间（20:00–06:00）持续熄屏满 <strong>60 分钟</strong> → 确认入睡；午间（11:00–16:00）熄屏满 <strong>20 分钟</strong> → 算小睡。<br/>
+            • 确认后，熄屏到确认之间的时间也会<strong>计入睡眠</strong>。<br/>
+            • 睡眠中亮屏 ≤ 1 分钟 → 仍算在睡眠里；亮屏超过 1 分钟或 15 分钟内断续亮屏 ≥3 次 → 算醒来、睡眠中断。<br/>
+            • 需保持页面在后台或浏览器里运行；关闭浏览器 / 清除缓存期间无法记录。电脑上切换标签页也会被视作熄屏。
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
+            <button type="button" class="mini-chip-btn" data-action="reanalyze-screen-sleep">立即重新分析</button>
+            <button type="button" class="mini-chip-btn" data-action="clear-screen-events">清空屏幕记录</button>
+          </div>
+          ${recentSessions.length ? `
+            <div style="margin-top:12px;">
+              <div style="font-size:12px;font-weight:700;color:var(--text-tertiary);margin-bottom:6px;">最近识别到的睡眠片段</div>
+              ${recentSessions.map(s => `
+                <div class="dish-item" style="margin-bottom:5px;">
+                  <span>${s.kind === 'night' ? '🌙 夜间' : '💤 午睡'} · ${s.date}</span>
+                  <span>${esc(s.startText)}–${esc(s.endText)} · ${Math.floor(s.minutes / 60)}h${s.minutes % 60 ? (s.minutes % 60) + 'm' : ''}
+                    ${s.interrupted ? ' · 中断' : ''}${s.ongoing ? ' · 进行中' : ''}${s.shortLights ? ' · 短暂亮屏 ' + s.shortLights + ' 次' : ''}
+                  </span>
+                </div>
+              `).join('')}
+            </div>
+          ` : '<div style="font-size:12px;color:var(--text-tertiary);margin-top:10px;">还没有识别到睡眠片段：锁屏保持一段时间后回来会自动记录。当前已记录屏幕事件 ' + (screenSleep.events || []).length + ' 条。</div>'}
+        </div>
+
         <form id="sleep-form" class="detail-section">
-          <h4>记录昨晚实际睡眠</h4>
+          <h4>记录昨晚实际睡眠与作息计划</h4>
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
             <span style="font-size:13px;">昨晚睡了 <strong id="sleep-range-val" style="font-size:20px;color:var(--accent);">${curHours}</strong> 小时</span>
             <span style="font-size:12px;color:var(--text-tertiary);">目标 ${sp.target} 小时</span>
           </div>
           <input type="range" name="hours" min="3" max="12" step="0.5" value="${curHours}" style="width:100%;accent-color:#6B57D6;" oninput="document.getElementById('sleep-range-val').textContent=this.value" />
           <div class="form-grid" style="margin-top:12px;">
-            <div><label class="field-label">习惯起床时间</label><input class="glass-input" type="time" name="wakeTime" value="${esc(state.sleep.wakeTime)}" /></div>
+            <div><label class="field-label">预计睡觉时间</label><input class="glass-input" type="time" name="bedTime" value="${esc(state.sleep.bedTime || sp.bedTime)}" /></div>
+            <div><label class="field-label">预计起床时间</label><input class="glass-input" type="time" name="wakeTime" value="${esc(state.sleep.wakeTime || '07:15')}" /></div>
             <div><label class="field-label">每晚目标时长（小时）</label><input class="glass-input" type="number" step="0.5" min="5" max="11" name="target" value="${sp.target}" /></div>
           </div>
+          <div style="font-size:12px;color:var(--text-secondary);margin-top:8px;">按你的计划：预计 ${esc(sp.bedTime)} 睡 → ${esc(sp.wakeTime)} 起，约 ${sp.plannedHours} 小时。</div>
           <button type="submit" class="glass-btn accent" style="margin-top:12px;">保存并重算今晚建议</button>
         </form>
         <div class="detail-section">
@@ -2910,6 +2946,31 @@
         if (act === 'cycle-fitness') { state.fitness.variant = (state.fitness.variant + 1) % D.FITNESS_VARIANTS.length; commit(); toast('已切换今日训练方案'); }
         if (act === 'cycle-outfit') { state.wardrobe.variant = (state.wardrobe.variant || 0) + 1; commit(); if (activeModal) renderModalContent(); toast('已为你换一套穿搭'); }
         if (act === 'cycle-sleep-ritual') { state.sleep.variant = (state.sleep.variant || 0) + 1; commit(); renderModalContent(); }
+        if (act === 'toggle-screen-sleep') {
+          const ss = ensureScreenSleep();
+          ss.enabled = !(ss.enabled !== false);
+          if (ss.enabled) {
+            recordScreenEvent(document.hidden ? 'off' : 'on', true);
+            analyzeScreenSleepNow(false);
+            toast('已开启屏幕睡眠监测');
+          } else {
+            D.saveState(state);
+            renderModalContent();
+            toast('已关闭屏幕睡眠监测');
+          }
+        }
+        if (act === 'reanalyze-screen-sleep') {
+          analyzeScreenSleepNow(false);
+          toast('已重新分析屏幕记录');
+        }
+        if (act === 'clear-screen-events') {
+          const ss = ensureScreenSleep();
+          ss.events = [];
+          ss.sessions = [];
+          D.saveState(state);
+          renderModalContent();
+          toast('已清空屏幕亮灭记录');
+        }
         if (act === 'new-custom-module') openModal('new-custom');
         if (act === 'clear-ai') { state.aiMessages = state.aiMessages.slice(0, 1); commit(); toast('已清空对话历史'); }
         if (act === 'trigger-import') $('#backup-file-input').click();
@@ -2991,10 +3052,17 @@
       if (form.id === 'sleep-form') {
         e.preventDefault();
         const fd = new FormData(form);
-        state.sleep.logs[today] = { hours: Number(fd.get('hours')), wakeTime: String(fd.get('wakeTime')) };
-        state.sleep.wakeTime = String(fd.get('wakeTime'));
+        const bed = String(fd.get('bedTime') || '').trim();
+        const wake = String(fd.get('wakeTime') || '').trim();
+        state.sleep.logs[today] = Object.assign({}, state.sleep.logs[today], {
+          hours: Number(fd.get('hours')),
+          wakeTime: wake,
+          bedTime: bed,
+        });
+        if (bed) state.sleep.bedTime = bed;
+        if (wake) state.sleep.wakeTime = wake;
         state.sleep.targetHours = Number(fd.get('target')) || 8;
-        commit(); renderModalContent(); toast('睡眠记录已保存并重算建议');
+        commit(); renderModalContent(); toast('睡眠记录与作息已保存');
         return;
       }
 
@@ -3963,6 +4031,61 @@
     if (activeTab === 'settings') renderSettingsPage();
   }
 
+  /* ---------- 屏幕亮灭 → 睡眠监测（页面可见性 API 推断手机屏幕亮/灭） ---------- */
+  function ensureScreenSleep() {
+    state.sleep = state.sleep || {};
+    if (!state.sleep.screen) state.sleep.screen = { enabled: true, events: [], sessions: [], lastAnalyzedAt: null };
+    if (!Array.isArray(state.sleep.screen.events)) state.sleep.screen.events = [];
+    if (!Array.isArray(state.sleep.screen.sessions)) state.sleep.screen.sessions = [];
+    return state.sleep.screen;
+  }
+
+  function recordScreenEvent(st, silent) {
+    const ss = ensureScreenSleep();
+    if (ss.enabled === false) return;
+    const now = Date.now();
+    const last = ss.events[ss.events.length - 1];
+    if (last && last.state === st && now - last.ts < 5000) return;
+    ss.events.push({ state: st, ts: now });
+    const cutoff = now - 8 * 24 * 3600 * 1000; // 只保留近 8 天事件
+    ss.events = ss.events.filter(ev => ev.ts >= cutoff);
+    if (!silent) D.saveState(state);
+  }
+
+  function analyzeScreenSleepNow(silent) {
+    const ss = ensureScreenSleep();
+    if (ss.enabled === false) return;
+    const now = Date.now();
+    const sessions = D.analyzeScreenSleep(ss.events, now);
+    ss.sessions = sessions;
+    ss.lastAnalyzedAt = now;
+    D.syncScreenSleep(state, sessions);
+    D.saveState(state);
+    if (!silent) {
+      if (activeModal === 'sleep') renderModalContent();
+      renderAll();
+    }
+  }
+
+  function initScreenSleepTracker() {
+    const ss = ensureScreenSleep();
+    if (ss.enabled === false) return;
+    // 打开页面时视为屏幕亮
+    recordScreenEvent(document.hidden ? 'off' : 'on', true);
+    // 熄屏 / 切后台 = hidden；亮屏回到页面 = visible
+    document.addEventListener('visibilitychange', () => {
+      if (ensureScreenSleep().enabled === false) return;
+      if (document.hidden) {
+        recordScreenEvent('off');
+      } else {
+        recordScreenEvent('on');
+        analyzeScreenSleepNow(false);
+      }
+    });
+    // 启动时先分析一遍已有记录
+    analyzeScreenSleepNow(true);
+  }
+
   /* ---------- 启动 ---------- */
   applyTheme();
   initAuroraCanvas();
@@ -3970,4 +4093,5 @@
   bindEvents();
   renderAll();
   initCompanionPet();
+  initScreenSleepTracker();
 })();

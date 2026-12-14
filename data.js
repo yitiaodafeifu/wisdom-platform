@@ -338,12 +338,19 @@
       },
       sleep: {
         targetHours: 8,
+        bedTime: '23:15',
         wakeTime: '07:15',
         variant: 0,
         logs: {
           [today]: { hours: 7.5, bedTime: '23:40', wakeTime: '07:10', napMinutes: 15 },
           [addDaysKey(-1)]: { hours: 6.5, bedTime: '00:45', wakeTime: '07:15', napMinutes: 20 },
           [addDaysKey(-2)]: { hours: 8.2, bedTime: '23:05', wakeTime: '07:17', napMinutes: 0 },
+        },
+        screen: {
+          enabled: true,
+          events: [], // [{ state: 'on'|'off', ts }]，屏幕亮灭事件
+          sessions: [], // 分析得到的睡眠片段
+          lastAnalyzedAt: null,
         },
       },
       period: {
@@ -438,6 +445,9 @@
       const parsed = JSON.parse(raw);
       // 迁移：旧默认「auto」现在统一回落到浅色，避免夜间自动切暗色让用户误以为颜色变了
       if (parsed.theme === 'auto') parsed.theme = 'light';
+      if (parsed.sleep && !parsed.sleep.screen) parsed.sleep.screen = { enabled: true, events: [], sessions: [], lastAnalyzedAt: null };
+      if (parsed.sleep && !parsed.sleep.logs) parsed.sleep.logs = {};
+      if (parsed.sleep && !parsed.sleep.bedTime) parsed.sleep.bedTime = '23:15';
       return Object.assign(createDemoState(), parsed);
     } catch (_) {
       return createDemoState();
@@ -752,8 +762,8 @@
     else reasons.push('有' + (FITNESS_EQUIPMENTS.find(e => e.key === equipment) || {}).label + ' → 含器械动作');
     if (quiet) reasons.push('低噪音模式 → 已避开跳跃类动作');
     if (level === 'beginner') reasons.push('新手友好 → 优先低门槛动作');
-    if (g === 'male') reasons.push('按男性特点：优先胸背与核心力量，兼顾腿肩');
-    else reasons.push('按女性特点：优先臀腿与核心，兼顾体态与力量');
+    if (g === 'male') reasons.push('参考男性偏好，略微侧重胸背与力量（也可按自己喜好调整）');
+    else reasons.push('参考女性偏好，略微侧重臀腿与核心（也可按自己喜好调整）');
 
     let plan = FITNESS_VARIANTS[variant % FITNESS_VARIANTS.length];
     if (focus !== 'full' && focus !== 'recovery') {
@@ -883,14 +893,13 @@
       else if (feel === 'normal' && s.kcal >= 8) score += 1;
       if (boostHigh) score += s.kcal;        // 想暴汗/减肥 → 按消耗强度排序
       if (boostGentle) score += (12 - s.kcal); // 想轻松 → 按低强度排序
-      // 性别差异：女性偏向有氧+柔韧/体态，男性偏向中高强度有氧与球类
+      // 性别只是轻微参考：女性略微偏向柔韧/体态，男性略微偏向球类/高强度，不盖过其他条件
       if (g === 'female') {
-        if (s.type === '柔韧') score += 3;
-        else if (['walk', 'swim', 'jump_rope', 'badminton'].includes(s.id)) score += 1;
-        else if (s.id === 'taichi' || s.id === 'yoga') score += 1;
+        if (s.type === '柔韧') score += 1.5;
+        else if (['walk', 'swim'].includes(s.id)) score += 0.5;
       } else {
-        if (s.type === '球类') score += 2;
-        else if (['run', 'cycle', 'hiking', 'swim', 'jump_rope'].includes(s.id)) score += 2;
+        if (s.type === '球类' || s.kcal >= 9) score += 1;
+        else if (s.kcal >= 8) score += 0.5;
       }
       return { ...s, score };
     });
@@ -902,8 +911,8 @@
     if (venue !== '不限') reasons.push('场地偏好：' + venue);
     if (feel === 'tired') reasons.push('今天有点疲惫 → 选温和一点的');
     else if (feel === 'sore') reasons.push('身体有酸痛 → 以放松为主');
-    if (g === 'male') reasons.push('按男性特点：多安排中高强度有氧与球类，提升心肺和力量');
-    else reasons.push('按女性特点：兼顾有氧、柔韧与体态，强度更友好');
+    if (g === 'male') reasons.push('参考男性偏好，略微偏向球类/较高强度（不是必须，可随时换）');
+    else reasons.push('参考女性偏好，略微偏向柔韧/轻有氧（不是必须，可随时换）');
     const kcalFactor = g === 'male' ? 1 : 0.9; // 女性单位时间热量消耗估算略低
     const estKcal = Math.round(pick.kcal * Math.max(1, minutes / pick.min) * kcalFactor);
     reasons.push('推荐「' + pick.name + '」约 ' + pick.min + ' 分钟 · 约 ' + estKcal + ' 千卡');
@@ -938,20 +947,174 @@
     const log = sleepState.logs[today] || null;
     const target = sleepState.targetHours || 8;
     const wakeMins = timeToMinutes(sleepState.wakeTime || '07:15') || 435;
-    let recMins = wakeMins - Math.round(target * 60);
+    const userBed = timeToMinutes(sleepState.bedTime);
+    const hasPlan = userBed != null;
+    let recMins = hasPlan ? userBed : wakeMins - Math.round(target * 60);
     let advancedMinutes = 0;
     let napNote = null;
 
     if (log && log.hours < target - 0.5) {
       const deficit = target - log.hours;
-      advancedMinutes = deficit >= 1.5 ? 45 : 30;
-      recMins -= advancedMinutes;
       napNote = deficit >= 1.5 ? '昨晚欠睡较多，中午建议补眠 20 分钟' : '可午休 15 分钟恢复精力';
+      if (!hasPlan) {
+        advancedMinutes = deficit >= 1.5 ? 45 : 30;
+        recMins -= advancedMinutes;
+      }
     }
     const bedTime = minutesToTime(recMins);
+    const wakeTime = minutesToTime(wakeMins);
     const blockStart = minutesToTime(recMins - 45);
+    const plannedMinutes = ((wakeMins - recMins) % 1440 + 1440) % 1440;
+    const plannedHours = Math.round(plannedMinutes / 6) / 10;
     const ritual = SLEEP_RITUALS[(sleepState.variant || 0) % SLEEP_RITUALS.length];
-    return { log, target, bedTime, blockStart, advancedMinutes, napNote, ritual };
+    return { log, target, bedTime, wakeTime, plannedHours, blockStart, advancedMinutes, napNote, ritual };
+  }
+
+  /* ---------- 屏幕亮灭自动睡眠分析（以浏览器可见性推断手机屏幕亮/灭） ---------- */
+  const SCREEN_SLEEP_RULES = {
+    nightStartHour: 20,   // 20:00–次日 05:59 视作夜间
+    nightEndHour: 6,
+    napStartHour: 11,     // 11:00–15:59 视作午间小睡
+    napEndHour: 16,
+    nightConfirmMin: 60,  // 夜间持续熄屏满 60 分钟 → 确认入睡（前面熄屏时间计入睡眠）
+    napConfirmMin: 20,    // 午间持续熄屏满 20 分钟 → 确认小睡
+    shortLightSec: 60,    // 中途亮屏 ≤ 1 分钟 → 仍算在睡眠里
+    intermittentCount: 3, // 15 分钟内断续亮屏 ≥ 3 次 → 算中断醒来
+    intermittentWindowMin: 15,
+  };
+
+  function _hhmmOfTs(ts) {
+    const d = new Date(ts);
+    return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  }
+
+  function analyzeScreenSleep(events, nowTs) {
+    const evs = (events || [])
+      .filter(e => e && typeof e.ts === 'number' && (e.state === 'on' || e.state === 'off'))
+      .slice()
+      .sort((a, b) => a.ts - b.ts);
+    if (!evs.length) return [];
+    const now = typeof nowTs === 'number' ? nowTs : Date.now();
+    // 切成一段段「亮 / 灭」区间；最后一段持续到 now
+    const intervals = [];
+    for (let i = 0; i < evs.length; i++) {
+      const start = evs[i].ts;
+      const end = i + 1 < evs.length ? evs[i + 1].ts : now;
+      if (end <= start) continue;
+      intervals.push({ state: evs[i].state, start, end });
+    }
+    const R = SCREEN_SLEEP_RULES;
+    const sessions = [];
+    let i = 0;
+    while (i < intervals.length) {
+      const cur = intervals[i];
+      if (cur.state !== 'off') { i++; continue; }
+      const startHour = new Date(cur.start).getHours();
+      const isNight = startHour >= R.nightStartHour || startHour < R.nightEndHour;
+      const isNap = startHour >= R.napStartHour && startHour < R.napEndHour;
+      if (!isNight && !isNap) { i++; continue; }
+      const confirmMs = (isNight ? R.nightConfirmMin : R.napConfirmMin) * 60000;
+
+      let j = i;
+      let segStart = cur.start;
+      let segEnd = cur.end;
+      let shortLightStarts = [];
+      let interrupted = false;
+      let ongoing = false;
+      while (j + 1 < intervals.length) {
+        const next = intervals[j + 1];
+        if (next.state === 'on') {
+          const dur = next.end - next.start;
+          if (dur <= R.shortLightSec * 1000) {
+            // 亮屏不超过 1 分钟 → 视为睡眠中的偶然亮屏，不计醒来
+            shortLightStarts.push(next.start);
+            const recent = shortLightStarts.filter(t => next.start - t <= R.intermittentWindowMin * 60000);
+            if (recent.length >= R.intermittentCount) {
+              // 断断续续亮屏 → 从第一次亮屏起算醒来，睡眠中断
+              segEnd = recent[0];
+              interrupted = true;
+              j = j + 1;
+              break;
+            }
+            const after = intervals[j + 2];
+            if (after && after.state === 'off') {
+              // 继续睡
+              segEnd = after.end;
+              j = j + 2;
+              continue;
+            }
+            // 后续没有再熄屏 → 这次亮屏就是醒来
+            segEnd = next.start;
+            const wakeHour = new Date(next.start).getHours();
+            const stillWindow = isNight ? (wakeHour >= R.nightStartHour || wakeHour < R.nightEndHour) : (wakeHour >= R.napStartHour && wakeHour < R.napEndHour);
+            if (stillWindow) interrupted = true;
+            j = j + 1;
+            break;
+          } else {
+            // 亮屏超过 1 分钟 → 算醒来
+            segEnd = next.start;
+            const wakeHour = new Date(next.start).getHours();
+            const stillWindow = isNight ? (wakeHour >= R.nightStartHour || wakeHour < R.nightEndHour) : (wakeHour >= R.napStartHour && wakeHour < R.napEndHour);
+            if (stillWindow) interrupted = true;
+            j = j + 1;
+            break;
+          }
+        }
+        j++;
+      }
+      if (!intervals[j + 1] && intervals[j] && intervals[j].state === 'off' && j === intervals.length - 1) ongoing = true;
+      const duration = segEnd - segStart;
+      if (duration >= confirmMs) {
+        const dateKey = isNight ? todayKey(new Date(segEnd)) : todayKey(new Date(segStart));
+        sessions.push({
+          kind: isNight ? 'night' : 'nap',
+          date: dateKey,
+          start: segStart,
+          end: segEnd,
+          startText: _hhmmOfTs(segStart),
+          endText: _hhmmOfTs(segEnd),
+          minutes: Math.round(duration / 60000),
+          hours: Math.round(duration / 360000) / 10,
+          interrupted,
+          ongoing,
+          shortLights: shortLightStarts.length,
+        });
+      }
+      i = j > i ? j : i + 1;
+    }
+    return sessions;
+  }
+
+  // 把屏幕监测得到的睡眠写回睡眠日志（每天实际睡眠 = 夜间 + 午睡）
+  function syncScreenSleep(state, sessions) {
+    if (!state.sleep) state.sleep = {};
+    if (!state.sleep.logs) state.sleep.logs = {};
+    const logs = state.sleep.logs;
+    const byDate = {};
+    (sessions || []).forEach(s => {
+      const g = byDate[s.date] = byDate[s.date] || { night: [], nap: [] };
+      g[s.kind].push(s);
+    });
+    Object.keys(byDate).forEach(date => {
+      const g = byDate[date];
+      const nightMin = g.night.reduce((a, s) => a + s.minutes, 0);
+      const napMin = g.nap.reduce((a, s) => a + s.minutes, 0);
+      const totalMin = nightMin + napMin;
+      const prev = logs[date] || {};
+      const first = g.night[0] || g.nap[0];
+      const lastNight = g.night.length ? g.night[g.night.length - 1] : null;
+      logs[date] = Object.assign({}, prev, {
+        hours: Math.round(totalMin / 6) / 10, // 保留 1 位小数
+        bedTime: first ? _hhmmOfTs(first.start) : (prev.bedTime || '23:30'),
+        wakeTime: lastNight ? _hhmmOfTs(lastNight.end) : (prev.wakeTime || '07:15'),
+        napMinutes: napMin,
+        source: 'screen',
+        nightMinutes: nightMin,
+        sessionCount: g.night.length + g.nap.length,
+        interruptedCount: g.night.concat(g.nap).filter(s => s.interrupted).length,
+        shortLightCount: g.night.concat(g.nap).reduce((a, s) => a + (s.shortLights || 0), 0),
+      });
+    });
   }
 
   function buildPeriodPlan(periodState) {
@@ -2080,6 +2243,9 @@
     SPORT_FEELS,
     buildTaskBrief,
     buildSleepPlan,
+    analyzeScreenSleep,
+    syncScreenSleep,
+    SCREEN_SLEEP_RULES,
     buildPeriodPlan,
     buildWardrobePlan,
     STYLE_OPTIONS,
