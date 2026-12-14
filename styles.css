@@ -440,6 +440,13 @@ body[data-theme="dark"] .glass-card::before {
   animation-delay: calc(var(--i, 0) * 42ms);
 }
 
+/* 弹窗打开时，背景卡片重渲染不再重播入场动画，避免点击弹窗内选项时背景「跳一跳」 */
+body.modal-open .stagger-item,
+body.modal-open .tab-view,
+body.modal-open .flip-wrap {
+  animation: none !important;
+}
+
 @keyframes cardRise {
   from {
     opacity: 0;
@@ -816,6 +823,16 @@ body[data-theme="dark"] .glass-card::before {
   color: #fff;
   border-color: transparent;
   box-shadow: 0 4px 12px rgba(107, 87, 214, 0.24);
+}
+
+/* 自由输入接管后：内置选项置灰、不可点击 */
+.filter-pill.locked,
+.filter-pill:disabled {
+  opacity: 0.4;
+  filter: grayscale(0.8);
+  cursor: not-allowed;
+  pointer-events: none;
+  box-shadow: none;
 }
 
 /* 个性化偏好输入面板 */

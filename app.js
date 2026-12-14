@@ -1416,12 +1416,14 @@
   /* ---------- 模块详情抽屉 Modal ---------- */
   function openModal(type) {
     activeModal = type;
+    document.body.classList.add('modal-open');
     $('#modal-backdrop').classList.remove('hidden');
     renderModalContent();
   }
 
   function closeModal() {
     activeModal = null;
+    document.body.classList.remove('modal-open');
     $('#modal-backdrop').classList.add('hidden');
     if (fitnessTimer.interval) {
       clearInterval(fitnessTimer.interval);
@@ -1571,16 +1573,19 @@
         return okGroup && okQ;
       });
       titleWrap.innerHTML = `${iconChipHtml('fitness', '#6B9B6E')}<div><div style="font-size:16px;font-weight:750;">健身训练</div><div style="font-size:12px;color:var(--text-secondary);">${esc(plan.name)}</div></div>`;
+      const fitNoteMode = !!String(prefs.note || '').trim();
+      const fitPill = (active, attr, label) => `<button type="button" class="filter-pill ${active ? 'active' : ''} ${fitNoteMode ? 'locked' : ''}" ${attr} ${fitNoteMode ? 'disabled' : ''}>${label}</button>`;
       body.innerHTML = `
         <div class="detail-section">
           <h4>你的需求（改完下面推荐实时更新）</h4>
+          ${fitNoteMode ? '<div style="font-size:11.5px;color:var(--text-tertiary);margin-bottom:8px;">已由你的输入接管，下方内置选项已停用（清空输入可恢复手动选择）</div>' : ''}
           <div class="pref-group">
             <label class="field-label">目标</label>
-            <div class="pill-row">${D.FITNESS_GOALS.map(g => `<button type="button" class="filter-pill ${prefs.goal === g.key ? 'active' : ''}" data-fit-goal="${g.key}">${g.label}</button>`).join('')}</div>
+            <div class="pill-row">${D.FITNESS_GOALS.map(g => fitPill(prefs.goal === g.key, `data-fit-goal="${g.key}"`, g.label)).join('')}</div>
           </div>
           <div class="pref-group">
             <label class="field-label">想练的部位</label>
-            <div class="pill-row">${D.FITNESS_FOCUSES.map(f => `<button type="button" class="filter-pill ${prefs.focus === f.key ? 'active' : ''}" data-fit-focus="${f.key}">${f.label}</button>`).join('')}</div>
+            <div class="pill-row">${D.FITNESS_FOCUSES.map(f => fitPill(prefs.focus === f.key, `data-fit-focus="${f.key}"`, f.label)).join('')}</div>
           </div>
           <div class="form-grid">
             <div><label class="field-label">想练时长 (分钟)</label><input class="glass-input" type="number" id="fit-minutes" min="5" max="120" value="${prefs.minutes || 15}" /></div>
@@ -1588,15 +1593,15 @@
           </div>
           <div class="pref-group">
             <label class="field-label">有无器械</label>
-            <div class="pill-row">${D.FITNESS_EQUIPMENTS.map(eq => `<button type="button" class="filter-pill ${prefs.equipment === eq.key ? 'active' : ''}" data-fit-equipment="${eq.key}">${eq.label}</button>`).join('')}</div>
+            <div class="pill-row">${D.FITNESS_EQUIPMENTS.map(eq => fitPill(prefs.equipment === eq.key, `data-fit-equipment="${eq.key}"`, eq.label)).join('')}</div>
           </div>
           <div class="pref-group">
             <label class="field-label">今天身体状态</label>
-            <div class="pill-row">${D.FITNESS_FEELS.map(f => `<button type="button" class="filter-pill ${prefs.feel === f.key ? 'active' : ''}" data-fit-feel="${f.key}">${f.label}</button>`).join('')}</div>
+            <div class="pill-row">${D.FITNESS_FEELS.map(f => fitPill(prefs.feel === f.key, `data-fit-feel="${f.key}"`, f.label)).join('')}</div>
           </div>
           <div class="pref-group">
             <label class="field-label">环境</label>
-            <button type="button" class="filter-pill ${prefs.quiet ? 'active' : ''}" data-fit-quiet>${prefs.quiet ? '🤫 低噪音（宿舍/夜间）' : '低噪音：关'}</button>
+            ${fitPill(prefs.quiet, 'data-fit-quiet', prefs.quiet ? '🤫 低噪音（宿舍/夜间）' : '低噪音：关')}
           </div>
           <div class="pref-group">
             <label class="field-label">你的具体想法 / 目标（随便写）</label>
@@ -1909,13 +1914,14 @@
     if (activeModal === 'wardrobe') {
       state.wardrobe.prefs = state.wardrobe.prefs || { style: 'casual' };
       const wp = D.buildWardrobePlan(state);
-      titleWrap.innerHTML = `${iconChipHtml('shirt', '#C77BC4')}<div><div style="font-size:16px;font-weight:750;">衣品穿搭 · 智能衣橱</div><div style="font-size:12px;color:var(--text-secondary);">${esc(wp.styleLabel)} 风格 · 体感 ${wp.feelsLike}°C</div></div>`;
+      titleWrap.innerHTML = `${iconChipHtml('shirt', '#C77BC4')}<div><div style="font-size:16px;font-weight:750;">衣品穿搭 · 智能衣橱</div><div style="font-size:12px;color:var(--text-secondary);">${wp.noteMode ? '按你的需求定制' : esc(wp.styleLabel) + ' 风格'} · 体感 ${wp.feelsLike}°C</div></div>`;
       body.innerHTML = `
         <div class="detail-section">
           <h4>今天想穿的风格（结合天气出建议）</h4>
           <div class="pill-row">
-            ${D.STYLE_OPTIONS.map(s => `<button type="button" class="filter-pill ${wp.style === s.key ? 'active' : ''}" data-wardrobe-style="${s.key}">${s.label}</button>`).join('')}
+            ${D.STYLE_OPTIONS.map(s => `<button type="button" class="filter-pill ${!wp.noteMode && wp.style === s.key ? 'active' : ''} ${wp.noteMode ? 'locked' : ''}" data-wardrobe-style="${s.key}" ${wp.noteMode ? 'disabled' : ''}>${s.label}</button>`).join('')}
           </div>
+          ${wp.noteMode ? `<div style="font-size:11.5px;color:var(--text-tertiary);margin-top:6px;">已由你的输入接管，上方风格选项已停用（清空输入可恢复手动选择）</div>` : ''}
           <div class="pref-group" style="margin-top:10px;">
             <label class="field-label">场合 / 其他要求（随便写）</label>
             <input class="glass-input" id="wardrobe-note" value="${esc(state.wardrobe.prefs.note || '')}" placeholder="如：今天有面试、想显瘦一点…" />
@@ -2020,20 +2026,23 @@
       const rec = D.buildSportRecommendation(sp, state.weather);
       const sLog = state.sports.logs[today];
       titleWrap.innerHTML = `${iconChipHtml('sport', '#E0653A')}<div><div style="font-size:16px;font-weight:750;">运动 · 推荐与记录</div><div style="font-size:12px;color:var(--text-secondary);">${esc(rec.pick.name)} · ${rec.pick.min} 分钟</div></div>`;
+      const sportNoteMode = !!String(sp.note || '').trim();
+      const sportPill = (active, attr, label) => `<button type="button" class="filter-pill ${!sportNoteMode && active ? 'active' : ''} ${sportNoteMode ? 'locked' : ''}" ${attr} ${sportNoteMode ? 'disabled' : ''}>${label}</button>`;
       body.innerHTML = `
         <div class="detail-section">
           <h4>你的需求（改完下面推荐实时更新）</h4>
+          ${sportNoteMode ? '<div style="font-size:11.5px;color:var(--text-tertiary);margin-bottom:8px;">已由你的输入接管，下方内置选项已停用（清空输入可恢复手动选择）</div>' : ''}
           <div class="pref-group">
             <label class="field-label">偏好类型</label>
-            <div class="pill-row">${D.SPORT_TYPES.map(t => `<button type="button" class="filter-pill ${sp.type === t.key ? 'active' : ''}" data-sport-type="${t.key}">${t.label}</button>`).join('')}</div>
+            <div class="pill-row">${D.SPORT_TYPES.map(t => sportPill(sp.type === t.key, `data-sport-type="${t.key}"`, t.label)).join('')}</div>
           </div>
           <div class="pref-group">
             <label class="field-label">场地</label>
-            <div class="pill-row">${D.SPORT_VENUES.map(v => `<button type="button" class="filter-pill ${sp.venue === v.key ? 'active' : ''}" data-sport-venue="${v.key}">${v.label}</button>`).join('')}</div>
+            <div class="pill-row">${D.SPORT_VENUES.map(v => sportPill(sp.venue === v.key, `data-sport-venue="${v.key}"`, v.label)).join('')}</div>
           </div>
           <div class="pref-group">
             <label class="field-label">今天身体状态</label>
-            <div class="pill-row">${D.SPORT_FEELS.map(f => `<button type="button" class="filter-pill ${sp.feel === f.key ? 'active' : ''}" data-sport-feel="${f.key}">${f.label}</button>`).join('')}</div>
+            <div class="pill-row">${D.SPORT_FEELS.map(f => sportPill(sp.feel === f.key, `data-sport-feel="${f.key}"`, f.label)).join('')}</div>
           </div>
           <div class="pref-group">
             <label class="field-label">可用时长 (分钟)</label>
@@ -2072,12 +2081,14 @@
       const rec = D.buildLeisureRecommendation(ep);
       const log = state.entertainment.logs[today];
       titleWrap.innerHTML = `${iconChipHtml('game', '#8A6BA8')}<div><div style="font-size:16px;font-weight:750;">娱乐与放松</div><div style="font-size:12px;color:var(--text-secondary);">高质量休息也是生产力的组成部分</div></div>`;
+      const entNoteMode = !!String(ep.note || '').trim();
       body.innerHTML = `
         <div class="detail-section">
           <h4>你现在的状态（改完下面推荐实时更新）</h4>
+          ${entNoteMode ? '<div style="font-size:11.5px;color:var(--text-tertiary);margin-bottom:8px;">已由你的输入接管，上方内置选项已停用（清空输入可恢复手动选择）</div>' : ''}
           <div class="pref-group">
             <label class="field-label">心情</label>
-            <div class="pill-row">${D.LEISURE_MOODS.map(m => `<button type="button" class="filter-pill ${ep.mood === m.key ? 'active' : ''}" data-ent-mood="${m.key}">${m.label}</button>`).join('')}</div>
+            <div class="pill-row">${D.LEISURE_MOODS.map(m => `<button type="button" class="filter-pill ${!entNoteMode && ep.mood === m.key ? 'active' : ''} ${entNoteMode ? 'locked' : ''}" data-ent-mood="${m.key}" ${entNoteMode ? 'disabled' : ''}>${m.label}</button>`).join('')}</div>
           </div>
           <div class="pref-group">
             <label class="field-label">可用时长 (分钟)</label>
@@ -2596,6 +2607,7 @@
 
       const wardrobeStyle = e.target.closest('[data-wardrobe-style]');
       if (wardrobeStyle) {
+        if (String(state.wardrobe.prefs?.note || '').trim()) return; // 自由输入模式下禁用
         state.wardrobe.prefs = state.wardrobe.prefs || {};
         state.wardrobe.prefs.style = wardrobeStyle.dataset.wardrobeStyle;
         commit(); renderModalContent(); return;

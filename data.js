@@ -500,6 +500,7 @@
     { name: '番茄炒豆腐', ing: ['西红柿', '豆腐'], min: 12 },
     { name: '紫菜蛋花汤', ing: ['紫菜', '鸡蛋'], min: 8 },
     { name: '青椒炒肉', ing: ['青椒', '猪肉'], min: 15 },
+    { name: '青椒肉丝', ing: ['青椒', '肉丝'], min: 12 },
     { name: '胡萝卜炒肉', ing: ['胡萝卜', '猪肉'], min: 12 },
     { name: '红烧鸡翅', ing: ['鸡翅', '姜'], min: 25 },
     { name: '可乐鸡翅', ing: ['鸡翅', '可乐'], min: 25 },
@@ -512,21 +513,56 @@
     { name: '宫保鸡丁', ing: ['鸡胸肉', '花生', '辣椒'], min: 20 },
     { name: '凉拌黄瓜', ing: ['黄瓜', '蒜'], min: 5 },
     { name: '冬瓜排骨汤', ing: ['冬瓜', '排骨'], min: 30 },
+    { name: '红烧茄子', ing: ['茄子'], min: 15 },
+    { name: '鱼香茄子', ing: ['茄子', '猪肉'], min: 20 },
+    { name: '肉末茄子', ing: ['茄子', '肉末'], min: 20 },
+    { name: '地三鲜', ing: ['茄子', '土豆', '青椒'], min: 20 },
+    { name: '番茄土豆汤', ing: ['西红柿', '土豆'], min: 15 },
+    { name: '番茄炒蛋盖饭', ing: ['西红柿', '鸡蛋', '米饭'], min: 12 },
+    { name: '冬瓜汤', ing: ['冬瓜'], min: 15 },
+    { name: '肉末冬瓜', ing: ['冬瓜', '肉末'], min: 20 },
+    { name: '清炒冬瓜', ing: ['冬瓜', '蒜'], min: 10 },
   ];
 
+  const ING_ALIASES = {
+    '西红柿': '番茄', '洋芋': '土豆', '马铃薯': '土豆',
+    '肉丝': '猪肉', '肉末': '猪肉', '肉片': '猪肉', '瘦肉': '猪肉', '五花肉': '猪肉',
+    '鸡胸': '鸡胸肉', '蛋': '鸡蛋',
+  };
+  function normalizeIng(s) {
+    const t = String(s || '').trim();
+    return ING_ALIASES[t] || t;
+  }
+
   function matchDishes(ingredientText) {
-    const have = String(ingredientText || '').split(/[,，、;；\s]+/).map(s => s.trim()).filter(Boolean);
-    if (!have.length) return [];
+    const raw = String(ingredientText || '').split(/[,，、;；\s]+/).map(s => s.trim()).filter(Boolean);
+    if (!raw.length) return [];
+    const haveSet = new Set(raw.map(normalizeIng));
     const results = [];
     for (const d of DISH_DATABASE) {
-      const matched = d.ing.filter(i => have.some(h => i.includes(h) || h.includes(i)));
+      const matched = d.ing.filter(i => haveSet.has(normalizeIng(i)) || raw.some(h => i.includes(h) || h.includes(i)));
       if (!matched.length) continue;
       const missing = d.ing.filter(i => !matched.includes(i));
       const ratio = matched.length / d.ing.length;
       results.push({ ...d, matched, missing, ratio, score: matched.length * 10 + ratio });
     }
-    results.sort((a, b) => b.score - a.score);
-    return results;
+    // 贪心挑选：优先「食材齐全、匹配多」的菜，同时惩罚重复使用同一食材的菜，
+    // 让推荐尽量覆盖不同食材、不围着某一样（比如土豆）转。
+    const picked = [];
+    const used = {};
+    const pool = results.slice();
+    while (pool.length && picked.length < 6) {
+      for (const c of pool) {
+        const repeated = c.matched.reduce((s, m) => s + (used[normalizeIng(m)] || 0), 0);
+        c._score = c.matched.length * 10 + c.ratio * 6 - repeated * 9;
+        if (c.ratio < 1) c._score -= 12; // 食材齐全的优先
+      }
+      pool.sort((a, b) => b._score - a._score);
+      const pick = pool.shift();
+      picked.push(pick);
+      pick.matched.forEach(m => { const k = normalizeIng(m); used[k] = (used[k] || 0) + 1; });
+    }
+    return picked;
   }
 
   function buildMealRecommendation(prefs) {
@@ -541,7 +577,7 @@
     if (matches.length) {
       const full = matches.filter(m => m.ratio >= 1);
       const partial = matches.filter(m => m.ratio < 1);
-      const dishes = [...full.slice(0, 3), ...partial.slice(0, 3)].slice(0, 4);
+      const dishes = [...full, ...partial].slice(0, 4);
       const ings = String(p.ingredients || '').split(/[,，、;；\s]+/).filter(Boolean);
       if (full.length) {
         reasons.push(`你现有 ${ings.join('、')}，现在就能做：${full.slice(0, 3).map(d => d.name).join('、')}`);
@@ -636,8 +672,9 @@
     let feel = p.feel || 'normal';
     const note = String(p.note || '').trim();
 
-    // 自由输入优先：直接根据用户描述驱动目标/部位/状态，放弃默认
+    // 自由输入优先：直接根据用户描述驱动目标/部位/状态，放弃之前点选的内置推荐
     if (note) {
+      goal = 'shape'; focus = 'full'; feel = 'normal';
       if (/减[肥脂]|瘦|燃脂|暴汗|出汗|体能/.test(note)) { goal = 'fatLoss'; reasons.push('按你说的「' + note + '」→ 减脂燃脂方向'); }
       if (/增肌|长肌肉|力量|壮|维度/.test(note)) { goal = 'muscle'; reasons.push('按你说的「' + note + '」→ 增肌力量方向'); }
       if (/肚|腹|核心|腰|马甲线/.test(note)) { focus = 'core'; reasons.push('重点练核心/腹部'); }
@@ -667,17 +704,50 @@
       if (need && need !== equipment) return false; // 需要器械的动作，但用户没选这个器械
       return true;
     });
-    if (pool.length < 3) pool = FITNESS_LIBRARY.filter(ex => !(quiet && NOISY_EXERCISES[ex.id]));
+    if (pool.length < 3) {
+      // 动作不够时：先放宽部位偏好，但保留器械/静音限制（不能选了无器械却给哑铃动作）
+      pool = FITNESS_LIBRARY.filter(ex => {
+        if (quiet && NOISY_EXERCISES[ex.id]) return false;
+        const need = EQUIPMENT_NEEDS[ex.id];
+        if (need && need !== equipment) return false;
+        return true;
+      });
+      if (pool.length < 3) pool = FITNESS_LIBRARY.filter(ex => !(quiet && NOISY_EXERCISES[ex.id]));
+    }
 
     const count = Math.max(3, Math.min(8, Math.round(minutes / 3)));
-    const exercises = pool.slice(0, count);
+    // 按肌群轮转挑选，避免连续全是同一个部位（比如连着好几个腿/土豆式的扎堆）
+    const buckets = {};
+    pool.forEach(ex => { (buckets[ex.group] = buckets[ex.group] || []).push(ex); });
+    const groupNames = Object.keys(buckets);
+    const exercises = [];
+    for (let round = 0; exercises.length < count && round < 10; round++) {
+      let progressed = false;
+      for (const g of groupNames) {
+        if (buckets[g][round] && exercises.length < count) {
+          exercises.push(buckets[g][round]);
+          progressed = true;
+        }
+      }
+      if (!progressed) break;
+    }
+    if (exercises.length < count) {
+      for (const ex of pool) {
+        if (exercises.length >= count) break;
+        if (!exercises.includes(ex)) exercises.push(ex);
+      }
+    }
 
     if (equipment === 'none') reasons.push('无器械 → 只选徒手动作');
     else reasons.push('有' + (FITNESS_EQUIPMENTS.find(e => e.key === equipment) || {}).label + ' → 含器械动作');
     if (quiet) reasons.push('低噪音模式 → 已避开跳跃类动作');
     if (level === 'beginner') reasons.push('新手友好 → 优先低门槛动作');
 
-    const plan = FITNESS_VARIANTS[variant % FITNESS_VARIANTS.length];
+    let plan = FITNESS_VARIANTS[variant % FITNESS_VARIANTS.length];
+    if (focus !== 'full' && focus !== 'recovery') {
+      const fl = (FITNESS_FOCUSES.find(f => f.key === focus) || {}).label || '';
+      plan = { ...plan, name: `${minutes} 分钟${fl}训练`, minutes };
+    }
     return { variant: variant % FITNESS_VARIANTS.length, plan, exercises, reasons, minutes };
   }
 
@@ -696,8 +766,9 @@
     const note = String(p.note || '').trim();
     const reasons = [];
     if (note) {
+      mood = 'relax'; // 自由输入接管后不沿用之前选的心情
       if (/电影|片|剧|视频|学习|充电|播客/.test(note)) { mood = 'charge'; reasons.push('你想「' + note + '」→ 按充电/内容类推荐'); }
-      else if (/出去|户外|散步|走走|运动|透透气/.test(note)) { mood = 'relax'; reasons.push('你想「' + note + '」→ 按出门走走/放空推荐'); }
+      else if (/出去|户外|散步|走走|运动|透透气|放松|休息|发呆/.test(note)) { mood = 'relax'; reasons.push('你想「' + note + '」→ 按出门走走/放空推荐'); }
       else if (/焦虑|烦|静不下来|乱/.test(note)) { mood = 'anxious'; reasons.push('你想「' + note + '」→ 按静心放松推荐'); }
       else if (/无聊|没事|打发/.test(note)) { mood = 'bored'; reasons.push('你想「' + note + '」→ 按轻成就感推荐'); }
       else reasons.push('你的想法：' + note);
@@ -759,20 +830,23 @@
     const p = prefs || {};
     const w = weather || {};
     const rainy = (w.condition || '').includes('雨') || (w.precip || 0) >= 40;
-    const type = p.type || '全部';
-    const venue = p.venue || '不限';
+    let type = p.type || '全部';
+    let venue = p.venue || '不限';
     const minutes = p.minutes || 30;
-    const feel = p.feel || 'normal';
+    let feel = p.feel || 'normal';
     const note = String(p.note || '').trim();
     const reasons = [];
 
-    // 自由输入 → 关键词理解，给出针对性建议
+    // 自由输入 → 关键词理解，给出针对性建议；并放弃之前点选的内置选项
     let boostHigh = false, boostGentle = false, wantIndoor = false;
     if (note) {
+      type = '全部'; venue = '不限'; feel = 'normal';
       if (/减[肥脂]|瘦|燃脂|暴汗|出汗|提高心肺|体能/.test(note)) { boostHigh = true; reasons.push('你想「' + note + '」→ 优先选消耗更高的运动'); }
       if (/放松|舒缓|静|缓解|拉伸|不累|轻松/.test(note)) { boostGentle = true; reasons.push('你想「' + note + '」→ 以放松、低强度为主'); }
       if (/在家|室内|场地小|家里/.test(note)) { wantIndoor = true; reasons.push('你在家/室内 → 优先无场地要求的运动'); }
-      if (!/减[肥脂]|瘦|燃脂|出汗|心肺|体能|放松|舒缓|静|缓解|拉伸|不累|轻松|在家|室内|场地小|家里/.test(note)) {
+      if (/室外|户外|出去|公园/.test(note)) { venue = '室外'; reasons.push('你想去室外运动'); }
+      if (/累|疲惫/.test(note)) { feel = 'tired'; reasons.push('今天有点累 → 选温和一点的'); }
+      if (!/减[肥脂]|瘦|燃脂|出汗|心肺|体能|放松|舒缓|静|缓解|拉伸|不累|轻松|在家|室内|场地小|家里|室外|户外|出去|公园|累|疲惫/.test(note)) {
         reasons.push('你的想法：' + note + '（已纳入考虑）');
       }
     }
@@ -897,20 +971,25 @@
     const w = state.weather;
     const prefs = state.wardrobe.prefs || { style: 'casual' };
     const note = String(prefs.note || '').trim();
-    // 意图理解：先解析用户需求，再据此定制方案（需求优先，放弃默认）
+    const noteMode = !!note; // 用户自行输入 → 放弃内置风格选项，完全按输入定制
+    // 意图理解：先解析用户需求，再据此定制方案
     let style = prefs.style || 'casual';
+    let noteStyleHit = false;
     let preferDark = false, preferWarm = false, preferCool = false, wantColor = '';
-    if (note) {
-      if (/面试|正式|上班|商务|开会|见客户|答辩/.test(note)) style = 'formal';
-      else if (/通勤|上课|出门|日常/.test(note)) style = 'commute';
-      else if (/运动|健身|跑步|休闲|约会|逛街|好看/.test(note)) style = 'casual';
+    if (noteMode) {
+      if (/面试|正式|上班|商务|开会|见客户|答辩/.test(note)) { style = 'formal'; noteStyleHit = true; }
+      else if (/通勤|上课/.test(note)) { style = 'commute'; noteStyleHit = true; }
+      else if (/运动|健身|跑步|休闲|约会|逛街/.test(note)) { style = 'casual'; noteStyleHit = true; }
+      if (!noteStyleHit) style = ''; // 输入没有指定风格 → 不套用任何内置风格（也不沿用之前点的）
       if (/显瘦|遮肉|苗条|显胖|藏肉|修身/.test(note)) preferDark = true;
       if (/冷|保暖|怕冷|降温/.test(note)) preferWarm = true;
       if (/凉快|清爽|夏天|热|透气/.test(note)) preferCool = true;
       const cm = note.match(/(黑|藏蓝|藏青|深蓝|白|灰|蓝|绿|红|粉|紫|黄|棕|咖|米)/);
       if (cm) wantColor = cm[1];
     }
-    const styleLabel = style === 'commute' ? '通勤' : style === 'formal' ? '正式' : '休闲';
+    const styleLabel = noteMode
+      ? (noteStyleHit ? (style === 'commute' ? '通勤' : style === 'formal' ? '正式' : '休闲') : '个性定制')
+      : (style === 'commute' ? '通勤' : style === 'formal' ? '正式' : '休闲');
     const feelsLike = (w.temperature || 20) - ((w.windDay || 0) >= 20 ? 3 : 1);
     const rainy = (w.condition || '').includes('雨') || (w.precip || 0) >= 40;
     let needOuter = feelsLike < 23;
@@ -928,7 +1007,7 @@
     const pickByCat = (cat, offset = 0) => {
       const list = items.filter(i => i.category === cat);
       if (!list.length) return null;
-      const styled = list.filter(i => i.style === style);
+      const styled = style ? list.filter(i => i.style === style) : [];
       let base = styled.length ? styled : list;
       if (wantColor) {
         const colored = base.filter(i => (i.color || '').includes(wantColor));
@@ -955,12 +1034,15 @@
     if (shoes) pieces.push(shoes);
 
     const intentParts = [];
-    if (preferDark) intentParts.push('已优先深色显瘦款');
-    if (preferWarm) intentParts.push('已加厚保暖');
-    if (preferCool) intentParts.push('已选轻薄透气');
+    if (preferDark) intentParts.push('优先深色显瘦款');
+    if (preferWarm) intentParts.push('加厚保暖');
+    if (preferCool) intentParts.push('选轻薄透气');
     if (wantColor) intentParts.push('偏好' + wantColor + '色系');
-    const reason = `按「${styleLabel}」风格 · 体感约 ${feelsLike}°C${rainy ? ' · 有雨' : ''}` + (feelsLike < 23 ? '，适合「内搭 + 轻外搭」方便穿脱' : '，透气单穿最舒适') + (intentParts.length ? '。' + intentParts.join('、') : '') + (note && !intentParts.length ? '。你的要求：' + note : '');
-    return { feelsLike, rainy, pieces, reason, style, styleLabel };
+    const baseReason = noteMode
+      ? `按你的要求「${note}」定制` + (noteStyleHit ? `（${styleLabel}风格）` : '') + ` · 体感约 ${feelsLike}°C${rainy ? ' · 有雨' : ''}` + (feelsLike < 23 ? '，适合「内搭 + 轻外搭」方便穿脱' : '，透气单穿最舒适')
+      : `按「${styleLabel}」风格 · 体感约 ${feelsLike}°C${rainy ? ' · 有雨' : ''}` + (feelsLike < 23 ? '，适合「内搭 + 轻外搭」方便穿脱' : '，透气单穿最舒适');
+    const reason = baseReason + (intentParts.length ? '。已' + intentParts.join('、') : '');
+    return { feelsLike, rainy, pieces, reason, style, styleLabel, noteMode };
   }
 
   function buildWorkPlan(workState) {
@@ -1896,6 +1978,15 @@
     { id: 'cat_cow', name: '猫牛式', group: '恢复', reps: '8 次', cues: ['配合呼吸缓慢活动', '不憋气'], risks: ['膝'], reason: '缓解久坐僵硬，静音', alt: [{ c: '膝痛', n: '坐姿脊柱屈伸', p: '2×8' }] },
     { id: 'child_pose', name: '婴儿式', group: '恢复', reps: '45 秒', cues: ['腹部放松', '不追求下压幅度'], risks: ['膝'], reason: '放松下背，经期友好', alt: [{ c: '膝痛', n: '坐姿前屈', p: '2×45 秒' }] },
     { id: 'breathing', name: '腹式呼吸', group: '恢复', reps: '2 分钟', cues: ['吸气 4 秒 / 呼气 6 秒', '肩颈放松'], risks: [], reason: '降低交感兴奋，帮助入睡', alt: [{ c: '鼻塞', n: '自然呼吸放松', p: '2 分钟' }] },
+    { id: 'crunch', name: '卷腹', group: '核心', reps: '15 次', cues: ['下背贴地，用腹部发力', '脖子不要用力'], risks: ['颈'], reason: '腹部基础动作，徒手可做', alt: [{ c: '脖子不适', n: '死虫', p: '10 次/侧' }] },
+    { id: 'russian_twist', name: '俄罗斯转体', group: '核心', reps: '16 次', cues: ['坐姿后仰，转动躯干', '脚可落地降难度'], risks: ['腰'], reason: '练侧腹/腰部线条', alt: [{ c: '腰部不适', n: '鸟狗', p: '8 次/侧' }] },
+    { id: 'side_plank', name: '侧平板支撑', group: '核心', reps: '30 秒/侧', cues: ['身体一条直线', '髋部不要下沉'], risks: ['肩'], reason: '强化核心稳定', alt: [{ c: '肩不适', n: '鸟狗', p: '8 次/侧' }] },
+    { id: 'arm_circles', name: '手臂绕环', group: '肩', reps: '20 圈', cues: ['小幅度绕环活动肩关节', '不耸肩'], risks: [], reason: '零器械激活肩部', alt: [] },
+    { id: 'wall_angel', name: '靠墙天使', group: '肩', reps: '10 次', cues: ['背贴墙，手臂贴墙上下滑动', '别耸肩'], risks: [], reason: '改善肩颈，零器械', alt: [] },
+    { id: 'tricep_pushup', name: '窄距跪姿俯卧撑', group: '臂', reps: '10 次', cues: ['双手窄距', '肘贴身不外张'], risks: ['腕'], reason: '徒手练手臂后侧', alt: [{ c: '手腕不适', n: '推墙俯卧撑', p: '12 次' }] },
+    { id: 'wall_pushup', name: '推墙俯卧撑', group: '胸', reps: '12 次', cues: ['手撑墙，身体一条线', '慢下慢起'], risks: [], reason: '新手友好的徒手推类', alt: [] },
+    { id: 'superman', name: '俯卧挺身', group: '背', reps: '12 次', cues: ['俯卧，手脚同时抬起', '下放缓慢不砸'], risks: ['腰'], reason: '徒手练背，零器械', alt: [{ c: '腰部不适', n: '毛巾等长划船', p: '5×5 秒' }] },
+    { id: 'towel_row', name: '毛巾等长划船', group: '背', reps: '5×5 秒', cues: ['双手拉毛巾两端向两侧拉紧', '无器械也能练背'], risks: [], reason: '零器械背部激活', alt: [] },
   ];
 
   const FITNESS_GROUPS = ['腿', '臀', '胸', '背', '肩', '臂', '核心', '心肺', '恢复'];
