@@ -2780,3 +2780,153 @@ body[data-theme="dark"] .glass-switch {
   border: 1px solid var(--glass-hairline);
   box-shadow: var(--glass-shadow);
 }
+
+/* ==========================================================================
+   Design pass · 应用了 frontend-design / glassmorphism / theme-factory 规范
+   - 统一玻璃材质：顶部高光 + 渐变折射描边 + 多层半透明
+   - 排版节奏：标题字重与负字距、数字等宽对齐
+   - 无障碍：键盘 focus-visible、减少动效偏好、对比度与选区
+   ========================================================================== */
+:root {
+  --glass-sheen: linear-gradient(135deg, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.35) 36%, rgba(255, 255, 255, 0.1) 62%, rgba(107, 87, 214, 0.16));
+  --glass-inset-hi: inset 0 1px 0 rgba(255, 255, 255, 0.9), inset 0 -1px 0 rgba(255, 255, 255, 0.26);
+  --shadow-ambient: 0 18px 50px -18px rgba(43, 52, 98, 0.24), 0 4px 14px -4px rgba(43, 52, 98, 0.08);
+  --font-display: "SF Pro Display", "PingFang SC", "Microsoft YaHei UI", "Segoe UI", sans-serif;
+}
+
+body[data-theme="dark"] {
+  --glass-sheen: linear-gradient(135deg, rgba(255, 255, 255, 0.38), rgba(255, 255, 255, 0.06) 40%, rgba(56, 189, 248, 0.16));
+  --glass-inset-hi: inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 -1px 0 rgba(255, 255, 255, 0.05);
+  --shadow-ambient: 0 22px 60px -20px rgba(0, 0, 0, 0.7), 0 6px 18px -6px rgba(0, 0, 0, 0.4);
+}
+
+/* —— 无障碍与全局细节 —— */
+:where(button, a, input, select, textarea, summary, [role="button"]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+::selection {
+  background: rgba(14, 116, 144, 0.22);
+}
+body {
+  text-rendering: optimizeLegibility;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* —— 排版：标题字重与负字距、数据等宽数字 —— */
+.hero-date,
+.page-title-block h1,
+.card-title,
+.modal-title-wrap > div > div:first-child {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+}
+.card-title { font-weight: 760; }
+.hero-date {
+  font-variant-numeric: tabular-nums;
+  background: linear-gradient(120deg, var(--text-primary) 12%, var(--accent) 62%, #6b57d6 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.metric-value, .timer-display, .stat-value, #run-time, #run-dist, .run-stat strong {
+  font-variant-numeric: tabular-nums;
+}
+
+/* —— 液态玻璃材质升级：高光 + 渐变折射边 —— */
+.glass-card {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0) 44%),
+    var(--glass-bg);
+  backdrop-filter: blur(24px) saturate(155%);
+  -webkit-backdrop-filter: blur(24px) saturate(155%);
+  box-shadow: var(--glass-shadow), var(--glass-inset-hi), 0 0 0 1px rgba(255, 255, 255, 0.35);
+}
+body[data-theme="dark"] .glass-card {
+  box-shadow: var(--glass-shadow), var(--glass-inset-hi), 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+.glass-card.interactive:hover {
+  box-shadow: var(--glass-shadow-hover), var(--glass-inset-hi), 0 0 0 1px rgba(255, 255, 255, 0.55);
+}
+
+/* 顶部条 / 底部 Dock / 弹窗：同一套玻璃语言 */
+.topbar,
+.dock-inner {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.32), rgba(255, 255, 255, 0) 55%),
+    var(--dock-bg);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  box-shadow: 0 14px 38px -12px rgba(27, 33, 56, 0.2), var(--glass-inset-hi);
+  border-color: var(--glass-border-top);
+}
+body[data-theme="dark"] .topbar,
+body[data-theme="dark"] .dock-inner {
+  box-shadow: 0 18px 46px -12px rgba(0, 0, 0, 0.55), var(--glass-inset-hi);
+}
+.modal-sheet {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0) 36%),
+    var(--modal-bg);
+  backdrop-filter: blur(26px) saturate(155%);
+  -webkit-backdrop-filter: blur(26px) saturate(155%);
+  box-shadow: var(--shadow-ambient), var(--glass-inset-hi);
+}
+
+/* —— 按钮：柔和主色渐变 + 顶部高光，悬停有反馈 —— */
+.glass-btn.accent,
+.mini-chip-btn.primary {
+  background-image: linear-gradient(135deg, #7c66e6 0%, #0e7490 100%);
+  box-shadow: 0 8px 20px -6px rgba(85, 70, 200, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+.glass-btn.accent:hover,
+.mini-chip-btn.primary:hover {
+  filter: saturate(1.08) brightness(1.04);
+  transform: translateY(-1px);
+}
+.glass-btn, .mini-chip-btn, .filter-pill, .icon-pill-btn, .modal-close {
+  transition: transform 0.18s ease, background-color 0.2s ease, box-shadow 0.2s ease, color 0.2s ease;
+}
+
+/* —— 首屏细节 —— */
+.hero-ai-brief {
+  position: relative;
+  overflow: hidden;
+}
+.hero-ai-brief::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 14px;
+  bottom: 14px;
+  width: 3px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #6b57d6, #0e7490);
+  opacity: 0.85;
+}
+.hero-weather-chip { box-shadow: var(--glass-inset-hi); }
+.card-subtitle { letter-spacing: 0.01em; }
+.module-card { border-radius: 24px; }
+
+/* —— 小卡片触感：内高光 —— */
+.run-stat, .custom-task-row, .custom-tip-item, .dish-item {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+body[data-theme="dark"] .run-stat,
+body[data-theme="dark"] .custom-task-row,
+body[data-theme="dark"] .custom-tip-item,
+body[data-theme="dark"] .dish-item {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+/* —— 滚动条 —— */
+* { scrollbar-width: thin; scrollbar-color: rgba(100, 116, 139, 0.35) transparent; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.32); border-radius: 999px; }
+::-webkit-scrollbar-track { background: transparent; }
