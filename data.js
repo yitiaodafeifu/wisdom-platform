@@ -1162,10 +1162,7 @@
   }
 
   function resolveTheme(state) {
-    if (state.theme === 'dark') return 'dark';
-    if (state.theme === 'light') return 'light';
-    const h = new Date().getHours();
-    return (h >= 21 || h < 6) ? 'dark' : 'light';
+    return (state.theme === 'dark') ? 'dark' : 'light';
   }
 
   /* ---------- 跨模块智能联动引擎 ---------- */

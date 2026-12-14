@@ -1293,10 +1293,10 @@
         <div class="setting-row clickable" data-action="toggle-theme">
           ${iconChipHtml('sleep', '#0E7490')}
           <div class="setting-text">
-            <div class="setting-title">极光视觉主题</div>
-            <div class="setting-sub">${state.theme === 'auto' ? '昼夜自动流转（清晨/日间/日落/深夜）' : state.theme === 'dark' ? '深空极光玻璃（常驻夜间）' : '浅色液态玻璃（常驻日间）'}</div>
+            <div class="setting-title">视觉主题</div>
+            <div class="setting-sub">${state.theme === 'dark' ? '夜间模式 · 深空极光玻璃' : '白天模式 · 浅色液态玻璃'}</div>
           </div>
-          <span class="soft-tag">${state.theme === 'auto' ? '自动' : state.theme === 'dark' ? '夜间' : '日间'}</span>
+          <span class="soft-tag">${state.theme === 'dark' ? '🌙 夜间' : '☀️ 白天'} · 点按切换</span>
         </div>
         <div class="setting-row clickable" data-action="toggle-notify">
           ${iconChipHtml('pill', '#B56B66')}
@@ -2540,10 +2540,9 @@
         if (act === 'go-settings') switchTab('settings');
         if (act === 'toggle-reorder') { reorderMode = !reorderMode; renderToday(); }
         if (act === 'toggle-theme') {
-          const order = ['auto', 'light', 'dark'];
-          state.theme = order[(order.indexOf(state.theme) + 1) % order.length];
+          state.theme = state.theme === 'dark' ? 'light' : 'dark';
           applyTheme(); commit();
-          toast(state.theme === 'auto' ? '已开启昼夜天光自动流转' : state.theme === 'dark' ? '已切至深空极光主题' : '已切至浅色液态玻璃');
+          toast(state.theme === 'dark' ? '已切换至夜间模式 🌙' : '已切换至白天模式 ☀️');
         }
         if (act === 'open-poster') openModal('daily-poster');
         if (act === 'save-poster') {
