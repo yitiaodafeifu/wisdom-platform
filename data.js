@@ -663,6 +663,20 @@
       if (parsed.enabledModules && typeof parsed.enabledModules === 'object') {
         MODULE_REGISTRY.forEach(m => { if (typeof parsed.enabledModules[m.id] === 'undefined') parsed.enabledModules[m.id] = true; });
       }
+      // 迁移：旧自定义模块补齐结构化方案与记录字段，避免空壳
+      if (Array.isArray(parsed.customModules)) {
+        parsed.customModules.forEach(cm => {
+          if (!cm || !cm.name) return;
+          if (!cm.records) cm.records = {};
+          if (!cm.checkIns) cm.checkIns = {};
+          if (!cm.plan || !Array.isArray(cm.plan.dailyTips) || !cm.plan.dailyTips.length) {
+            const oldIcon = cm.icon, oldColor = cm.color;
+            cm.plan = buildCustomModulePlan({ name: cm.name, category: cm.category || 'auto', extra: '' });
+            if (oldIcon) cm.plan.icon = oldIcon;
+            if (oldColor) cm.plan.color = oldColor;
+          }
+        });
+      }
       return Object.assign(createDemoState(), parsed);
     } catch (_) {
       return createDemoState();
@@ -2750,6 +2764,464 @@
     return matchLibraryNote(name, CUSTOM_MODULE_TEMPLATES)[0] || null;
   }
 
+  /* ---------- 自定义模块：本地规则 + 模板库 → 结构化方案 ---------- */
+  const CUSTOM_PLAN_CATEGORIES = [
+    { key: '宠物', icon: 'heart', color: '#C77BC4',
+      keys: ['宠物', '喂猫', '喂狗', '猫粮', '狗粮', '猫砂', '铲猫砂', '铲屎', '遛狗', '遛猫', '毛孩子', '猫', '狗', '喵'] },
+    { key: '健康用药', icon: 'pill', color: '#B56B66',
+      keys: ['维生素', '保健品', '营养品', '益生菌', '蛋白粉', '钙片', '鱼油', '叶酸', '铁剂', '降压药', '吃药', '服药', '补剂', '药'] },
+    { key: '学习', icon: 'note', color: '#4C8C7A',
+      keys: ['背单词', '单词打卡', '单词', '英语', '读书', '看书', '阅读', '复习', '背书', '刷题', '自习', '网课', '听力', '背诵', '笔记', '学习', '作业'] },
+    { key: '运动', icon: 'fitness', color: '#6B9B6E',
+      keys: ['练肩', '练背', '练胸', '练腿', '练臀', '腹肌', '有氧', '深蹲', '俯卧撑', '跑步', '拉伸', '健身', '运动', '力量', '核心', '手臂', '肩', '背', '胸', '腿', '臀', '臂'] },
+    { key: '植物', icon: 'sun', color: '#4C8C7A',
+      keys: ['养花', '浇水', '绿植', '植物', '多肉', '盆栽', '施肥', '花草', '花'] },
+    { key: '饮食饮水', icon: 'water', color: '#C09358',
+      keys: ['喝水', '饮水', '多喝水', '八杯水', '控糖', '减脂', '减肥', '健康饮食', '轻食', '戒糖', '少吃糖', '吃早餐', '按时吃饭', '蔬菜', '吃水果', '水果', '水'] },
+    { key: '家务事务', icon: 'check', color: '#60798C',
+      keys: ['整理房间', '打扫', '收拾房间', '断舍离', '收纳', '整理', '家务', '洗衣', '洗碗', '拖地', '缴费', '交电费', '交水费', '待办', '收拾', '房间'] },
+    { key: '睡眠放松', icon: 'sleep', color: '#7E6FA8',
+      keys: ['早睡早起', '早睡', '睡眠', '冥想', '放松', '减压', '呼吸', '午睡', '不熬夜', '熬夜', '睡'] },
+  ];
+
+  function detectCustomCategory(text) {
+    const t = String(text || '').toLowerCase();
+    const all = [];
+    CUSTOM_PLAN_CATEGORIES.forEach(cat => cat.keys.forEach(k => all.push({ k: k.toLowerCase(), cat })));
+    all.sort((a, b) => b.k.length - a.k.length); // 长关键词优先，避免「背单词」被「背」误判
+    for (const item of all) if (t.includes(item.k)) return item.cat;
+    return null;
+  }
+
+  function parseCustomParams(text) {
+    const t = String(text || '');
+    const p = { minutes: null, period: '', freq: '', noSugar: false, lactose: false, vegetarian: false, noEquipment: false };
+    const mm = t.match(/(\d{1,3})\s*(?:分钟|min)/i);
+    if (mm) p.minutes = Math.max(3, Math.min(180, Number(mm[1])));
+    if (/早上|早晨|晨间|早餐|空腹/.test(t)) p.period = '早上';
+    else if (/中午|午餐|午间/.test(t)) p.period = '中午';
+    else if (/晚上|晚间|睡前|夜间|晚餐/.test(t)) p.period = '晚上';
+    if (/每天|每日|天天/.test(t)) p.freq = '每天';
+    else if (/每周/.test(t)) p.freq = '每周';
+    if (/不吃糖|戒糖|控糖|少糖|无糖|少喝奶茶|不喝饮料|减脂|减肥/.test(t)) p.noSugar = true;
+    if (/乳糖不耐|乳糖/.test(t)) p.lactose = true;
+    if (/素食|吃素|不吃肉/.test(t)) p.vegetarian = true;
+    if (/无器械|没器械|徒手|没有器械/.test(t)) p.noEquipment = true;
+    return p;
+  }
+
+  function customPlanSport(ctx) {
+    const { text, params } = ctx;
+    const min = params.minutes || 20;
+    let focusKey = 'full';
+    if (/肩/.test(text)) focusKey = '肩';
+    else if (/手臂|臂|二头|三头|拜拜肉/.test(text)) focusKey = '臂';
+    else if (/胸/.test(text)) focusKey = '胸';
+    else if (/背|划船|引体/.test(text)) focusKey = '背';
+    else if (/臀|翘臀/.test(text)) focusKey = '臀';
+    else if (/腿|深蹲|下肢/.test(text)) focusKey = '腿';
+    else if (/核心|腹|腰|马甲线/.test(text)) focusKey = '核心';
+    else if (/心肺|有氧|跑步|跳绳|燃脂/.test(text)) focusKey = '心肺';
+    else if (/拉伸|放松|恢复/.test(text)) focusKey = '恢复';
+
+    let pool = FITNESS_LIBRARY.filter(ex => {
+      if (focusKey === 'full') return ['胸', '背', '核心', '腿', '臀'].includes(ex.group);
+      return ex.group === focusKey;
+    });
+    if (params.noEquipment) pool = pool.filter(ex => !EQUIPMENT_NEEDS[ex.id]);
+    // 徒手动作优先，保证新手可用
+    pool.sort((a, b) => (EQUIPMENT_NEEDS[a.id] ? 1 : 0) - (EQUIPMENT_NEEDS[b.id] ? 1 : 0));
+    if (pool.length < 3) pool = FITNESS_LIBRARY.filter(ex => !(params.noEquipment && EQUIPMENT_NEEDS[ex.id]));
+    const count = min <= 15 ? 3 : 4;
+    const chosen = pool.slice(0, count);
+    const focusLabel = focusKey === 'full' ? '全身' : focusKey;
+    const tips = chosen.slice(0, 4).map(ex => ({
+      title: ex.name,
+      durationOrAmount: ex.reps,
+      keyPoint: (ex.cues || []).join('，') || '动作放慢，保持呼吸均匀',
+    }));
+    while (tips.length < 3) {
+      tips.push({ title: '热身与拉伸', durationOrAmount: '各 3~5 分钟', keyPoint: '练前动态热身，练后静态拉伸' });
+    }
+    const restPool = pool.filter(ex => !chosen.includes(ex));
+    const altExercises = restPool.slice(0, 3);
+    const alts = [
+      {
+        title: '换一组动作',
+        desc: '如果上面的动作太难或做腻了，换成下面这组：' + altExercises.map(e => e.name).join('、'),
+        tips: altExercises.slice(0, 3).map(ex => ({ title: ex.name, durationOrAmount: ex.reps, keyPoint: (ex.cues || []).join('，') })),
+      },
+      {
+        title: '缩短版（10 分钟）',
+        desc: '时间不够时只做前两个动作，各 2 组也能保持训练习惯。',
+        tips: chosen.slice(0, 2).map(ex => ({ title: ex.name, durationOrAmount: '2 组 × ' + ex.reps, keyPoint: (ex.cues || [])[0] || '动作标准优先' })),
+      },
+    ];
+    const altLines = chosen.flatMap(ex => (ex.alt || []).map(a => `${ex.name} → ${a.c} 时可换「${a.n}」(${a.p})`));
+    return {
+      cardConclusion: `今天练「${focusLabel}」${min} 分钟：${chosen.map(e => e.name).join('、')}`,
+      cardReason: '选 3~4 个新手友好动作，动作标准比数量更重要',
+      dailyTips: tips,
+      safetyTips: [
+        '运动前先热身 5 分钟；出现关节刺痛、头晕或明显酸痛时立即停练，别硬撑',
+        '动作以不引起疼痛为前提，每组之间休息 30~60 秒；有旧伤或基础疾病请先咨询医生',
+        params.noEquipment ? '已按「无器械」条件筛选：只保留徒手动作' : '没有器械也能做，后续可逐步增加难度',
+      ],
+      details: [
+        { heading: '动作安排', items: chosen.map(ex => `${ex.name} · ${ex.reps}：${(ex.cues || []).join('；')}`) },
+        { heading: '训练节奏', items: [`总时长约 ${min} 分钟，每个动作 2~3 组，组间休息 30~60 秒`, '先做复合动作，最后做小肌群或拉伸', '练完喝点水，当晚保证睡眠'] },
+        { heading: '替代动作', items: altLines.length ? altLines : ['动作不适时降低幅度或减少次数即可'] },
+      ],
+      alternatives: alts,
+      recordFields: { placeholder: `如：${focusLabel}训练 ${min} 分钟，完成 ${chosen.slice(0, 2).map(e => e.name).join('、')}` },
+    };
+  }
+
+  function customPlanPet(ctx) {
+    const { text } = ctx;
+    const isDog = /狗|遛/.test(text) && !/猫/.test(text);
+    const animal = isDog ? '狗狗' : (/猫|喵/.test(text) ? '猫咪' : '毛孩子');
+    return {
+      cardConclusion: `今天照顾${animal}：喂食 + 换清水 + ${isDog ? '遛一圈/清理' : '铲屎'}，并观察精神状态`,
+      cardReason: '规律喂食、干净饮水是宠物健康最基本也最重要的事',
+      dailyTips: [
+        { title: '定时喂食', durationOrAmount: '早晚各 1 次 · 按包装建议量', keyPoint: '用专用猫粮/狗粮，别喂人吃的饭菜和零食' },
+        { title: '换清水', durationOrAmount: '每天 1 次', keyPoint: '水碗洗净再倒新水，放在安静阴凉处' },
+        isDog
+          ? { title: '遛狗 / 清理排泄', durationOrAmount: '20~30 分钟 · 每天', keyPoint: '牵好绳，带拾便袋，回家擦擦爪子' }
+          : { title: '铲屎 / 清理猫砂', durationOrAmount: '每天 1~2 次', keyPoint: '及时清掉结团，保持猫砂盆干爽' },
+        { title: '观察状态', durationOrAmount: '1 分钟', keyPoint: '看食欲、精神和排便，有异常早处理' },
+      ],
+      safetyTips: [
+        '禁止喂巧克力、洋葱、葡萄/葡萄干、木糖醇、高盐高油食物，也别喂牛奶（易腹泻）',
+        '食盆和水碗每天清洗；猫砂/垫料勤换，保持环境干净通风',
+        '若出现呕吐、腹泻、精神萎靡超过 1 天，或误食上述禁忌食物，请及时联系兽医'
+      ],
+      details: [
+        { heading: '喂食要点', items: ['按包装建议的体重对应量喂，不随意加餐', '换粮要 7 天左右逐步混合过渡', '零食不超过每日总量的 10%'] },
+        { heading: '清洁清单', items: ['水碗/食盆每天清洗', isDog ? '出门回家擦脚、定期梳毛' : '猫砂盆每天铲、每月彻底清洗换砂', '定期驱虫和疫苗按兽医建议进行'] },
+        { heading: '需要就医的信号', items: ['连续 2 天不吃东西或呕吐多次', '便便带血、黑便或腹泻不止', '呼吸急促、精神沉郁、躲起来不出来'] },
+      ],
+      alternatives: [
+        { title: '自动喂食器辅助', desc: '上班忙可以用定时喂食器，但每天仍要亲自看一眼状态。', tips: [{ title: '检查出粮', durationOrAmount: '早晚各 1 次', keyPoint: '确认喂食器正常出粮、水箱充足' }, { title: '亲手互动', durationOrAmount: '10 分钟', keyPoint: '陪玩/摸摸，观察精神状态' }] },
+        { title: '湿粮/主食罐换换口味', desc: '在干粮之外偶尔加一点主食湿粮，记得多补水。', tips: [{ title: '湿粮喂食', durationOrAmount: '每天 1 小份', keyPoint: '选主食罐而非零食罐，吃不完及时冷藏' }, { title: '补水', durationOrAmount: '随时', keyPoint: '湿粮碗旁放新鲜清水' }] },
+      ],
+      recordFields: { placeholder: `如：喂了${animal}粮，换了清水，${isDog ? '遛了 20 分钟' : '铲屎一次'}` },
+    };
+  }
+
+  function customPlanMedicine(ctx) {
+    const { text, params } = ctx;
+    const period = params.period || '固定时间';
+    return {
+      cardConclusion: `今天按时服用：${params.period ? params.period + ' ' : ''}按说明剂量用温水送服，别漏也别加量`,
+      cardReason: '固定时间 + 按剂量服用，才能稳定起效并减少肠胃不适',
+      dailyTips: [
+        { title: '固定时间', durationOrAmount: `${period}${params.freq === '每天' ? ' · 每天' : ' · 每天同一时间'}`, keyPoint: '设个闹钟提醒，用温水送服' },
+        { title: '核对剂量与方式', durationOrAmount: '按说明书/医嘱', keyPoint: /维生素|钙|鱼油|益生菌|补剂/.test(text) ? '脂溶性维生素（如 D、E）随餐或餐后吃吸收更好' : '餐后服用可减少胃部刺激，特殊要求以医嘱为准' },
+        { title: '漏服怎么办', durationOrAmount: '想起来时先看间隔', keyPoint: '刚过时间不久可以补；接近下一次就跳过，千万别一次吃双倍' },
+        { title: '观察身体反应', durationOrAmount: '持续留意', keyPoint: '皮疹、恶心、胃痛等不适先停用并咨询医生/药师' },
+      ],
+      safetyTips: [
+        '处方药严格遵医嘱，不要自行加量、减量或停药；保健品不能替代药物',
+        '出现过敏反应（皮疹、面部/喉咙肿胀、呼吸困难）立即停用并就医',
+        '不要同时叠加吃多种含相同成分的补充剂；孕期、哺乳期或慢性病患者先咨询医生'
+      ],
+      details: [
+        { heading: '服用要点', items: ['按说明书或医嘱的剂量和时间服用', '温水送服，避免用浓茶、咖啡、牛奶送服（特殊说明除外）', '避免多种同类补剂叠加，看清成分表'] },
+        { heading: '漏服原则', items: ['想起时若离下次服药时间还很远，可补服一次', '若已接近下次服药时间，直接跳过这一次', '不要一次吃双倍剂量'] },
+        { heading: '需要停药/就医的情况', items: ['皮疹、瘙痒、面部或喉咙肿胀、呼吸困难', '持续恶心、呕吐、腹痛或黑便', '症状加重或出现说明书标注的不良反应'] },
+      ],
+      alternatives: [
+        { title: '随餐服用', desc: '如果空腹容易胃不舒服，可以改到早餐/晚餐后立刻吃。', tips: [{ title: '餐后立即服用', durationOrAmount: '早餐后 / 晚餐后', keyPoint: '减少胃部刺激，也更容易记住' }] },
+        { title: '用药盒分装', desc: '一周药盒按天分好，放在显眼位置，漏服会少很多。', tips: [{ title: '每晚分装', durationOrAmount: '周日晚上 5 分钟', keyPoint: '把一周的药按早/晚放好，吃完划掉' }] },
+      ],
+      recordFields: { placeholder: `如：${params.period || '早餐后'}已服用维生素 D3 1 粒` },
+    };
+  }
+
+  function customPlanStudy(ctx) {
+    const { text, params } = ctx;
+    const min = params.minutes || 20;
+    const t1 = Math.max(3, Math.round(min * 0.3));
+    const t2 = Math.max(3, Math.round(min * 0.45));
+    const t3 = Math.max(2, min - t1 - t2);
+    const isWord = /单词|英语|词汇/.test(text);
+    return {
+      cardConclusion: `${params.freq === '每周' ? '本周' : '今天'}先学 ${min} 分钟：先复习旧内容，再学新内容，最后合上书自测`,
+      cardReason: '少量高频 + 先回忆后学习，记忆最牢、也最不容易放弃',
+      dailyTips: [
+        { title: '先复习旧内容', durationOrAmount: `${t1} 分钟`, keyPoint: '快速过一遍上次学的内容，想不起来的做个标记' },
+        { title: '学新内容', durationOrAmount: `${t2} 分钟`, keyPoint: isWord ? '新词先看发音和例句，别只抄写' : '一小段一小段地学，别贪多' },
+        { title: '合上书自测', durationOrAmount: `${t3} 分钟`, keyPoint: '尝试回忆或复述，卡住的地方再看一眼' },
+        { title: '标记明日复习', durationOrAmount: '1 分钟', keyPoint: '把没记住的记下来，明天优先复习' },
+      ],
+      safetyTips: [
+        '每学习 20~30 分钟就起身活动、远眺 20 秒，保护眼睛和颈椎',
+        '别熬夜硬背，睡够觉记忆才会巩固；内容适量，重点是坚持'
+      ],
+      details: [
+        { heading: '学习步骤', items: [`复习旧内容 ${t1} 分钟 → 学新内容 ${t2} 分钟 → 自测 ${t3} 分钟`, '用主动回忆（合书复述）代替反复看', '今天的难点写在最后，明天先复习'] },
+        { heading: '间隔复习安排', items: ['学完当天晚上过一遍', '隔 1 天、3 天、7 天各复习一次', '每次优先复习上次卡住的地方'] },
+        { heading: '环境建议', items: ['手机放远或开专注模式', '固定时间、固定地点，形成习惯', '准备纸笔随时记下卡壳点'] },
+      ],
+      alternatives: [
+        { title: '换成听力/音频', desc: '走路、通勤或做家务时听 10 分钟配套音频，同样有效。', tips: [{ title: '听音频跟读', durationOrAmount: '10 分钟', keyPoint: '听懂大意 > 每个词都听清' }, { title: '跟读 3 句', durationOrAmount: '3 分钟', keyPoint: '挑 3 句大声跟读，练发音' }] },
+        { title: '换成卡片/闪卡', desc: '用纸质卡片或 App 闪卡，利用零碎时间过几轮。', tips: [{ title: '闪卡快刷', durationOrAmount: '10 分钟', keyPoint: '看正面想反面，会的放一边、不会的放另一边' }, { title: '只刷错卡', durationOrAmount: '5 分钟', keyPoint: '睡前只复习不会的那几张' }] },
+      ],
+      recordFields: { placeholder: `如：学习了 ${min} 分钟，${isWord ? '背了 20 个新词、复习 30 个旧词' : '完成了今天的学习内容'}` },
+    };
+  }
+
+  function customPlanPlant(ctx) {
+    return {
+      cardConclusion: '今天检查植物土壤干湿：干了再浇透，别让盆里积水',
+      cardReason: '「见干见湿、浇则浇透」比每天浇一点更不容易烂根',
+      dailyTips: [
+        { title: '摸土判断干湿', durationOrAmount: '1 分钟', keyPoint: '手指插入土 2~3cm，发干再浇，还湿就等明天' },
+        { title: '正确浇水', durationOrAmount: '浇到盆底出水', keyPoint: '沿盆边慢慢浇透，不要只湿表面' },
+        { title: '避开正午', durationOrAmount: '早晨或傍晚更好', keyPoint: '中午阳光强，浇水易伤根，叶片也别沾水暴晒' },
+        { title: '清理黄叶', durationOrAmount: '2 分钟', keyPoint: '枯黄叶片及时剪掉，保持通风' },
+      ],
+      safetyTips: [
+        '忌积水：托盘里的水及时倒掉，大多数烂根都是浇太多造成的',
+        '避免长期暴晒或放在不通风的阴暗角落；施肥宁淡勿浓，新买/刚换盆先缓一周',
+        '部分植物对宠物有毒（如百合、绿萝）——家里有猫狗请放在够不到的地方'
+      ],
+      details: [
+        { heading: '浇水判断', items: ['常见绿植（绿萝、吊兰）：土表干了再浇透', '多肉/仙人掌：土完全干透再浇，宁干勿湿', '喜湿植物：保持土微湿但不积水'] },
+        { heading: '光照与通风', items: ['喜光植物放窗边散射光处，避免正午暴晒', '定期开窗通风，减少病虫害', '每 1~2 周转一下花盆让受光均匀'] },
+        { heading: '常见问题', items: ['叶片发黄发软 → 多半浇水过多', '叶尖干枯 → 空气太干或缺水', '盆土有异味/小飞虫 → 减少浇水、松土通风'] },
+      ],
+      alternatives: [
+        { title: '用土壤湿度计', desc: '不确定干湿时，用湿度计测一下最省心。', tips: [{ title: '插入测湿', durationOrAmount: '1 分钟', keyPoint: '读数偏干再浇，别只看表面' }] },
+        { title: '移到散射光处', desc: '叶片蔫了或发黄，先挪到明亮通风但没直晒的位置缓一缓。', tips: [{ title: '调整位置', durationOrAmount: '5 分钟', keyPoint: '远离空调出风口和暖气' }] },
+      ],
+      recordFields: { placeholder: '如：绿萝浇透水一次，剪掉 2 片黄叶' },
+    };
+  }
+
+  function customPlanDiet(ctx, isWater) {
+    const { text, params } = ctx;
+    if (isWater) {
+      return {
+        cardConclusion: '今天分时段喝够水：起床后、上午、下午、傍晚各一杯，小口慢饮',
+        cardReason: '少量多次比一次性猛灌更容易被身体吸收',
+        dailyTips: [
+          { title: '起床后一杯', durationOrAmount: '200~300ml 温水', keyPoint: '洗漱后慢慢喝，唤醒身体' },
+          { title: '上午 / 下午各补', durationOrAmount: '各 1~2 杯（每杯 200ml）', keyPoint: '工作学习间隙顺手喝，别等口渴' },
+          { title: '运动后补水', durationOrAmount: '小口多次', keyPoint: '出汗多可补点淡盐水或电解质水' },
+          { title: '睡前 1 小时少喝', durationOrAmount: '半杯以内', keyPoint: '避免半夜起夜影响睡眠' },
+        ],
+        safetyTips: [
+          '不要一次猛灌大量白水；心肾功能异常、需限水人群请遵医嘱',
+          '尿色淡黄说明喝得差不多，深黄要补、无色透明可能喝多了',
+          params.noSugar ? '已按「控糖」要求：只喝白水/无糖茶，不喝含糖饮料' : '含糖饮料和奶茶不算「有效补水」，尽量少喝'
+        ],
+        details: [
+          { heading: '一天饮水参考', items: ['一般成年人每天 1500~1700ml（含汤和水果）', '天热、运动、出汗多时适当增加', '每杯约 200ml，分 6~8 次喝完'] },
+          { heading: '小技巧', items: ['桌上放个水杯，看到就喝一口', '用手机提醒或打卡记录杯数', '不爱喝白水可以加几片柠檬或泡淡茶'] },
+        ],
+        alternatives: [
+          { title: '泡淡茶 / 柠檬水', desc: '不爱喝白水，可以换淡茶、柠檬水或无糖气泡水。', tips: [{ title: '淡茶', durationOrAmount: '1 杯', keyPoint: '别泡太浓，下午晚些少喝以免影响睡眠' }, { title: '柠檬水', durationOrAmount: '1 杯', keyPoint: '一两片柠檬即可，不加糖' }] },
+          { title: '用打卡杯计量', desc: '买一个带刻度的水杯，目标更直观。', tips: [{ title: '按刻度喝', durationOrAmount: '每天 7~8 杯', keyPoint: '每喝完一杯就记一次，完成感更强' }] },
+        ],
+        recordFields: { placeholder: '如：今天喝水 6 杯（约 1500ml）' },
+      };
+    }
+    const sugarLine = params.noSugar ? '按「控糖/减脂」要求：全天不喝含糖饮料' : '想喝甜的改成无糖茶或气泡水';
+    const lactoseLine = params.lactose ? '已注意乳糖不耐：牛奶换成无乳糖牛奶、酸奶或豆浆' : '乳糖不耐可把牛奶换成酸奶或豆浆';
+    const vegLine = params.vegetarian ? '素食可用豆腐、豆干、鸡蛋等补充蛋白质' : '每餐都保证一份优质蛋白（蛋、奶、鱼、瘦肉、豆制品）';
+    return {
+      cardConclusion: '今天按「少糖少油 + 多蛋白多蔬菜」来吃：每餐半盘菜、一掌心蛋白、主食减半',
+      cardReason: '控制精制糖和主食量、保证蛋白质和蔬菜，比单纯饿肚子更持久',
+      dailyTips: [
+        { title: '每餐一份蛋白质', durationOrAmount: '约一掌心', keyPoint: vegLine },
+        { title: '蔬菜占半盘', durationOrAmount: '每餐 300~500g 全天', keyPoint: '优先清炒/蒸煮，少油少芡汁' },
+        { title: '主食减半或换杂粮', durationOrAmount: '约一拳头', keyPoint: '白米饭换成杂粮饭、玉米、红薯更好' },
+        { title: '戒掉含糖饮料', durationOrAmount: '全天', keyPoint: sugarLine },
+      ],
+      safetyTips: [
+        '不要极端节食或跳过正餐，容易反弹和暴食；有糖尿病、孕期、慢性病请遵医嘱饮食',
+        lactoseLine,
+        '饮食调整循序渐进，出现头晕、乏力、心慌等不适及时恢复正常饮食并就医'
+      ],
+      details: [
+        { heading: '一日参考搭配', items: ['早餐：鸡蛋 1 个 + 全麦面包/燕麦 + 豆浆或牛奶', '午餐：鸡胸肉/鱼/瘦肉一掌心 + 两份蔬菜 + 半份米饭', '晚餐：清淡为主，豆腐/鸡蛋/鱼肉 + 蔬菜，主食少量；睡前 2 小时不进食'] },
+        { heading: '避坑清单', items: ['奶茶、果汁、含糖饮料是隐形糖大户', '油炸、加工零食、酱料热量高，尽量少碰', '细嚼慢咽，每餐 20 分钟以上'] },
+        { heading: '遇到嘴馋时', items: ['先喝一杯水等 10 分钟', '备一些低糖水果、坚果（一小把）或无糖酸奶当零食'] },
+      ],
+      alternatives: [
+        { title: '更轻松的 80/20 法', desc: '不追求每顿完美，八成清淡健康，两成留给喜欢的食物。', tips: [{ title: '80% 健康', durationOrAmount: '大部分正餐', keyPoint: '蔬菜 + 蛋白 + 适量主食' }, { title: '20% 享受', durationOrAmount: '每周 2~3 次小份', keyPoint: '想吃就吃一小份，不内疚' }] },
+        { title: '换一份杂粮主食', desc: '把白米饭/面条换成玉米、红薯、杂粮饭，饱腹感更强。', tips: [{ title: '杂粮替换', durationOrAmount: '每餐 1 份', keyPoint: '占主食一半即可，循序渐进' }] },
+      ],
+      recordFields: { placeholder: '如：早餐鸡蛋+牛奶，午餐少油七分饱，全天无含糖饮料' },
+    };
+  }
+
+  function customPlanChores(ctx) {
+    const { text, params } = ctx;
+    const min = params.minutes || 15;
+    return {
+      cardConclusion: `今天花 ${min} 分钟先整理最显眼的那一块，见好就收`,
+      cardReason: '从小区域开始最容易行动，完成感会带动继续做下去',
+      dailyTips: [
+        { title: '先清理最显眼区域', durationOrAmount: Math.max(3, Math.round(min * 0.35)) + ' 分钟', keyPoint: '选桌面/床/沙发一角，先把明显杂物归位' },
+        { title: '分拣归类', durationOrAmount: Math.max(3, Math.round(min * 0.35)) + ' 分钟', keyPoint: '要留的归位、要丢的进垃圾袋、要洗的放一起' },
+        { title: '擦一擦 / 扫一扫', durationOrAmount: Math.max(2, Math.round(min * 0.3)) + ' 分钟', keyPoint: '湿抹布擦一遍桌面，地面碎屑扫一下' },
+        { title: '固定归位', durationOrAmount: '1 分钟', keyPoint: '常用物品放回固定位置，下次不容易乱' },
+      ],
+      safetyTips: [
+        '整理高处物品用稳固梯凳，别踩椅子边缘或桌面',
+        '清洁剂不要混用（尤其 84 消毒液与洁厕灵会产生有毒气体），使用时保持通风、戴手套',
+        '缴费只走官方 App/小程序，别点陌生短信或群里的链接；重要证件票据单独收好'
+      ],
+      details: [
+        { heading: '最小步骤', items: [`第 1 步（${Math.max(3, Math.round(min * 0.35))} 分钟）：清空最显眼的桌面/床面杂物`, `第 2 步（${Math.max(3, Math.round(min * 0.35))} 分钟）：分拣——留/扔/洗`, `第 3 步（${Math.max(2, Math.round(min * 0.3))} 分钟）：擦拭、扫地、归位`, '到时间就停，明天继续下一小块'] },
+        { heading: '省力技巧', items: ['准备一个垃圾袋和一个收纳盒，边整理边分', '先处理看得见的 20% 杂物，视觉变化最大', '每天只整理一块区域，比如书桌/衣柜/玄关'] },
+      ],
+      alternatives: [
+        { title: '只做 5 分钟版', desc: '没时间或不想动时，只清一个桌面也行。', tips: [{ title: '桌面 5 分钟', durationOrAmount: '5 分钟', keyPoint: '只把桌上的东西归位，其他不管' }] },
+        { title: '先洗衣服/点开缴费', desc: '把要洗的衣服丢进洗衣机，或先把账单缴了——利用等待时间做别的。', tips: [{ title: '启动洗衣机', durationOrAmount: '2 分钟', keyPoint: '分类丢进洗衣机就不用管了' }, { title: '缴清待办账单', durationOrAmount: '5 分钟', keyPoint: '只走官方渠道缴费' }] },
+      ],
+      recordFields: { placeholder: `如：整理${/房间/.test(text) ? '房间' : '桌面'} ${min} 分钟，扔掉 1 袋杂物` },
+    };
+  }
+
+  function customPlanSleep(ctx) {
+    const { text, params } = ctx;
+    const isMeditate = /冥想|呼吸|放松|减压/.test(text) && !/睡/.test(text);
+    if (isMeditate) {
+      return {
+        cardConclusion: '今天花 10 分钟安静下来：闭眼专注呼吸，走神了就轻轻拉回来',
+        cardReason: '每天几分钟的呼吸练习能帮助降低紧张和焦虑感',
+        dailyTips: [
+          { title: '找安静的地方坐下', durationOrAmount: '1 分钟', keyPoint: '椅子或床上都行，背挺直，肩膀放松' },
+          { title: '专注呼吸', durationOrAmount: '5~10 分钟', keyPoint: '感受空气进出鼻腔，走神很正常，发现后拉回来就好' },
+          { title: '试试 4-7-8 呼吸', durationOrAmount: '吸 4 秒、屏 7 秒、呼 8 秒 · 4 轮', keyPoint: '呼气更长，有助于身体放松' },
+          { title: '结束后慢一点起身', durationOrAmount: '1 分钟', keyPoint: '活动一下手脚，喝口温水' },
+        ],
+        safetyTips: [
+          '若感到头晕、胸闷或不适，立刻恢复自然呼吸并停下',
+          '有严重焦虑、抑郁或呼吸系统疾病，请寻求专业医生/心理帮助，冥想只是辅助'
+        ],
+        details: [
+          { heading: '冥想步骤', items: ['坐下闭眼，先做 3 次深呼吸', '把注意力放在呼吸上，走神时温柔地拉回', '结束时感谢自己留了这几分钟'] },
+          { heading: '小技巧', items: ['固定时间更容易坚持（早起后或睡前）', '短而每天做，胜过一周一次一小时', '可以搭配白噪音或引导音频'] },
+        ],
+        alternatives: [
+          { title: '散步冥想', desc: '不喜欢坐着，可以边走边感受脚步和呼吸。', tips: [{ title: '慢走 10 分钟', durationOrAmount: '10 分钟', keyPoint: '感受脚底与地面接触，不看手机' }] },
+          { title: '身体扫描', desc: '躺下从头顶到脚趾依次放松每个部位。', tips: [{ title: '从头到脚扫描', durationOrAmount: '8 分钟', keyPoint: '到紧张的部位就多停留两个呼吸' }] },
+        ],
+        recordFields: { placeholder: '如：做了 10 分钟呼吸冥想，做了 4 轮 4-7-8 呼吸' },
+      };
+    }
+    return {
+      cardConclusion: '今晚睡前 30 分钟放下手机，按固定流程放松，到点就上床',
+      cardReason: '固定上床时间 + 减少屏幕刺激，是最有效的助眠方法',
+      dailyTips: [
+        { title: '固定上床时间', durationOrAmount: params.period === '晚上' ? '今晚按计划时间上床' : '23:00 前上床', keyPoint: '每天差不多时间睡，周末别差太多' },
+        { title: '睡前 30 分钟放松', durationOrAmount: '30 分钟', keyPoint: '放下手机 → 洗漱 → 拉伸/看书/深呼吸' },
+        { title: '限制咖啡因', durationOrAmount: '下午 2 点后不喝', keyPoint: '咖啡、浓茶、奶茶、能量饮料都算' },
+        { title: '卧室环境', durationOrAmount: '整晚', keyPoint: '灯光调暗、保持安静和微凉，手机放远充电' },
+      ],
+      safetyTips: [
+        '躺下 20 分钟仍睡不着就起身做点无聊的事，有困意再回床，别越躺越焦虑',
+        '不要靠酒精助眠；长期失眠、打鼾憋醒或白天严重嗜睡，请去睡眠科/呼吸科就医',
+        '褪黑素等助眠产品请遵医嘱或按说明书，不要长期自行服用'
+      ],
+      details: [
+        { heading: '睡前 30 分钟流程', items: ['提前定好闹钟后不再看手机', '洗漱、换睡衣，把灯光调暗', '做 5 分钟拉伸或 4-7-8 呼吸（吸 4 秒、屏 7 秒、呼 8 秒）', '有困意就上床'] },
+        { heading: '白天配合', items: ['早上固定时间起床，拉开窗帘见光', '午睡不超过 30 分钟，下午 3 点后不睡', '下午 2 点后不摄入咖啡因'] },
+      ],
+      alternatives: [
+        { title: '4-7-8 呼吸助眠', desc: '躺在床上就能做，帮助身体从紧张切换到放松。', tips: [{ title: '4-7-8 呼吸', durationOrAmount: '4~6 轮', keyPoint: '鼻吸 4 秒、屏息 7 秒、口呼 8 秒' }] },
+        { title: '热水澡 + 泡脚', desc: '睡前 1 小时洗个温水澡或泡脚 10 分钟，体温下降后更容易入睡。', tips: [{ title: '温水泡脚', durationOrAmount: '10~15 分钟', keyPoint: '水温 40℃ 左右，泡完擦干保暖' }] },
+      ],
+      recordFields: { placeholder: '如：23:10 上床，睡前做了 10 分钟呼吸放松，没看手机' },
+    };
+  }
+
+  function buildCustomModulePlan(input) {
+    let name = '', category = 'auto', extra = '';
+    if (typeof input === 'string') name = input.trim();
+    else if (input && typeof input === 'object') {
+      name = String(input.name || '').trim();
+      category = String(input.category || 'auto').trim();
+      extra = String(input.extra || '').trim();
+    }
+    if (!name) name = '我的习惯';
+    const text = (name + ' ' + extra).trim();
+    const params = parseCustomParams(text);
+    let cat = CUSTOM_PLAN_CATEGORIES.find(c => c.key === category);
+    if (!cat) cat = detectCustomCategory(text);
+    if (!cat) cat = { key: '其他', icon: 'star', color: '#0E7490' };
+
+    let body;
+    switch (cat.key) {
+      case '宠物': body = customPlanPet({ text, params }); break;
+      case '健康用药': body = customPlanMedicine({ text, params }); break;
+      case '学习': body = customPlanStudy({ text, params }); break;
+      case '运动': body = customPlanSport({ text, params }); break;
+      case '植物': body = customPlanPlant({ text, params }); break;
+      case '饮食饮水': body = customPlanDiet({ text, params }, /喝水|饮水|多喝水|八杯水/.test(text) || (params.noSugar === false && /水/.test(name) && !/水果|控糖|减脂|减肥|早餐|饮食/.test(text))); break;
+      case '家务事务': body = customPlanChores({ text, params }); break;
+      case '睡眠放松': body = customPlanSleep({ text, params }); break;
+      default: {
+        const min = params.minutes || 15;
+        body = {
+          cardConclusion: `今天先完成「${name}」的最小版本，${min} 分钟就够`,
+          cardReason: '先开始比追求完美更重要，完成一次就能形成惯性',
+          dailyTips: [
+            { title: '最小可执行版', durationOrAmount: `${min} 分钟`, keyPoint: `只做「${name}」最容易开始的那一步` },
+            { title: '固定触发点', durationOrAmount: params.freq || '每天同一时间', keyPoint: '绑定在一个已有习惯之后（如早饭后、睡前）' },
+            { title: '完成就记录', durationOrAmount: '1 分钟', keyPoint: '完成后在下面写下做了什么，给自己一个正反馈' },
+          ],
+          safetyTips: [
+            '量力而行，身体不适或出现疼痛时先暂停',
+            '涉及用药、疾病、宠物安全等专业问题，请咨询医生/兽医',
+            '目标小一点更容易坚持，别因为一天没做就放弃'
+          ],
+          details: [
+            { heading: '怎么做', items: [`第 1 步：把「${name}」拆成最简单的一步`, '第 2 步：定时 10~15 分钟，只做这一步', '第 3 步：做完在下方记录，明天继续'] },
+            { heading: '坚持技巧', items: ['绑定固定时间和场景', '前一天晚上准备好东西', '允许自己偶尔中断，第二天接着来'] },
+          ],
+          alternatives: [
+            { title: '缩短到 5 分钟', desc: '实在没时间，只做 5 分钟版本也算完成。', tips: [{ title: '5 分钟迷你版', durationOrAmount: '5 分钟', keyPoint: '只做最简单的开头一步' }] },
+            { title: '换个时间段', desc: '早上没时间就改到中午或睡前，固定下来。', tips: [{ title: '换到晚上', durationOrAmount: '10 分钟', keyPoint: '睡前完成并记录' }] },
+          ],
+          recordFields: { placeholder: `如：完成了「${name}」…` },
+        };
+      }
+    }
+    const now = new Date().toISOString();
+    return Object.assign({
+      name,
+      category: cat.key,
+      icon: cat.icon || 'star',
+      color: cat.color || '#0E7490',
+      keywords: (cat.keys || []).filter(k => text.includes(k)).slice(0, 6),
+      cardConclusion: '',
+      cardReason: '',
+      dailyTips: [],
+      safetyTips: [],
+      details: [],
+      alternatives: [],
+      recordFields: { placeholder: '记录今天完成了什么…' },
+      altIndex: 0,
+      createdAt: now,
+      updatedAt: now,
+    }, body, {
+      name,
+      category: cat.key,
+      icon: cat.icon || 'star',
+      color: cat.color || '#0E7490',
+      keywords: (cat.keys || []).filter(k => text.includes(k)).slice(0, 6),
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
+
   global.WisdomData = {
     MODULE_REGISTRY,
     MEAL_PLANS,
@@ -2788,6 +3260,7 @@
     SPORT_FEELS,
     CUSTOM_MODULE_TEMPLATES,
     findCustomModuleTemplate,
+    buildCustomModulePlan,
     matchLibraryNote,
     buildTaskBrief,
     buildSleepPlan,

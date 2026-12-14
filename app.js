@@ -1129,19 +1129,79 @@
     `;
   }
 
+  /* ---------- 自定义模块：确保存在结构化方案（旧模块自动补齐，不出现空壳） ---------- */
+  function ensureCustomPlan(cm) {
+    if (!cm.plan || !Array.isArray(cm.plan.dailyTips) || !cm.plan.dailyTips.length) {
+      const oldIcon = cm.icon, oldColor = cm.color;
+      cm.plan = D.buildCustomModulePlan({ name: cm.name, category: cm.category || 'auto', extra: '' });
+      if (oldIcon) cm.plan.icon = oldIcon;
+      if (oldColor) cm.plan.color = oldColor;
+    }
+    if (!cm.records) cm.records = {};
+    if (!cm.checkIns) cm.checkIns = {};
+    return cm.plan;
+  }
+
+  /* 可选的 AI 增强：仅在配置了云端 API 且用户主动点击时调用；失败自动保留本地方案 */
+  async function enhanceCustomPlanWithAI(cm) {
+    const cfg = state.aiConfig || {};
+    if (!cfg.apiKey) { toast('未配置 API Key，继续使用本地生成的方案'); return; }
+    const plan = ensureCustomPlan(cm);
+    toast('正在请小智增强方案…');
+    try {
+      const endpoint = String(cfg.baseUrl || 'https://api.deepseek.com/v1').replace(/\/+$/, '') + '/chat/completions';
+      const prompt = `请根据下面这个个人打卡模块，输出一个 JSON 方案（只返回 JSON 本体，不要其他文字）。
+模块名称：${cm.name}；类别：${plan.category}；本地已有方案：${JSON.stringify({ cardConclusion: plan.cardConclusion, dailyTips: plan.dailyTips, safetyTips: plan.safetyTips })}
+JSON 格式：
+{"cardConclusion":"一句话今日结论","cardReason":"一句话原因","dailyTips":[{"title":"","durationOrAmount":"","keyPoint":""}],"safetyTips":["..."],"details":[{"heading":"","items":[""]}],"alternatives":[{"title":"","desc":""}]}
+要求：dailyTips 3~4 条、safetyTips 至少 1 条、内容具体可执行、有安全边界。`;
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.apiKey },
+        body: JSON.stringify({ model: cfg.model || 'deepseek-chat', messages: [{ role: 'user', content: prompt }], temperature: 0.4 }),
+      });
+      if (!res.ok) throw new Error('接口请求失败');
+      const json = await res.json();
+      const content = (json.choices && json.choices[0] && json.choices[0].message && json.choices[0].message.content) || '';
+      const m = content.match(/\{[\s\S]*\}/);
+      const obj = JSON.parse(m ? m[0] : content);
+      if (!Array.isArray(obj.dailyTips) || !obj.dailyTips.length) throw new Error('返回格式不完整');
+      cm.plan = Object.assign({}, plan, {
+        cardConclusion: String(obj.cardConclusion || plan.cardConclusion),
+        cardReason: String(obj.cardReason || plan.cardReason),
+        dailyTips: obj.dailyTips.slice(0, 4),
+        safetyTips: (Array.isArray(obj.safetyTips) && obj.safetyTips.length) ? obj.safetyTips : plan.safetyTips,
+        details: (Array.isArray(obj.details) && obj.details.length) ? obj.details : plan.details,
+        alternatives: (Array.isArray(obj.alternatives) && obj.alternatives.length) ? obj.alternatives : plan.alternatives,
+        altIndex: 0,
+        updatedAt: new Date().toISOString(),
+      });
+      D.saveState(state);
+      if (activeModal && activeModal.startsWith('custom:')) renderModalContent();
+      renderAll();
+      toast('已用小智 AI 增强方案');
+    } catch (err) {
+      // 失败必须保留本地生成的方案
+      toast('AI 增强失败，已保留本地生成的方案');
+    }
+  }
+
   function renderCustomModuleCard(cm, idx) {
     const today = D.todayKey();
+    const plan = ensureCustomPlan(cm);
     const done = !!(cm.checkIns && cm.checkIns[today]);
+    const rec = cm.records[today];
     return `
       <article class="glass-card interactive module-card span-6 stagger-item" style="--i:${7 + idx};" data-open-modal="custom:${cm.id}">
         <div class="card-header">
-          ${iconChipHtml(cm.icon || 'star', cm.color || '#0E7490')}
+          ${iconChipHtml(cm.icon || plan.icon || 'star', cm.color || plan.color || '#0E7490')}
           <div class="card-title-group">
             <div class="card-title">${esc(cm.name)}</div>
-            <div class="card-subtitle">${done ? '今日已打卡' : '自定义打卡模块'}</div>
+            <div class="card-subtitle">${rec ? '今日已记录' : esc(plan.cardReason || ('自定义 · ' + (plan.category || '日常'))) }</div>
           </div>
           <button type="button" class="glass-btn ${done ? 'done-pill' : 'accent'}" data-toggle-custom="${cm.id}" onclick="event.stopPropagation()">${done ? '✓ 已打卡' : '打卡'}</button>
         </div>
+        <div style="font-size:13px;color:var(--text-secondary);line-height:1.55;margin-top:6px;">${esc(rec ? ('今天：' + rec.text) : plan.cardConclusion)}</div>
       </article>
     `;
   }
@@ -2640,30 +2700,72 @@
       const id = activeModal.slice(7);
       const cm = state.customModules.find(x => x.id === id);
       if (!cm) return closeModal();
-      const done = !!(cm.checkIns && cm.checkIns[today]);
+      const plan = ensureCustomPlan(cm);
+      const todayRec = cm.records[today];
       const last30 = Array.from({ length: 30 }, (_, k) => D.addDaysKey(k - 29));
-      const count30 = last30.filter(dk => cm.checkIns?.[dk]).length;
-      const cmTpl = D.findCustomModuleTemplate(cm.name);
-      titleWrap.innerHTML = `${iconChipHtml(cm.icon || 'star', cm.color || '#0E7490')}<div><div style="font-size:16px;font-weight:750;">${esc(cm.name)}</div><div style="font-size:12px;color:var(--text-secondary);">最近 30 天已打卡 ${count30} 天</div></div>`;
+      const count30 = last30.filter(dk => (cm.checkIns && cm.checkIns[dk]) || (cm.records && cm.records[dk])).length;
+      const alts = Array.isArray(plan.alternatives) ? plan.alternatives : [];
+      const altIndex = (Number(plan.altIndex) || 0) % (1 + alts.length);
+      const activeAlt = altIndex > 0 ? alts[altIndex - 1] : null;
+      const tips = (activeAlt && Array.isArray(activeAlt.tips) && activeAlt.tips.length) ? activeAlt.tips : (plan.dailyTips || []);
+      const safety = (Array.isArray(plan.safetyTips) && plan.safetyTips.length) ? plan.safetyTips : ['量力而行，身体不适时请先暂停'];
+      const details = Array.isArray(plan.details) ? plan.details : [];
+      const aiReady = state.aiConfig && state.aiConfig.mode === 'cloud' && state.aiConfig.apiKey;
+      titleWrap.innerHTML = `${iconChipHtml(cm.icon || plan.icon || 'star', cm.color || plan.color || '#0E7490')}<div><div style="font-size:16px;font-weight:750;">${esc(cm.name)}</div><div style="font-size:12px;color:var(--text-secondary);">${esc(plan.cardConclusion || plan.category || '')}</div></div>`;
       body.innerHTML = `
         <div class="detail-section">
-          <h4>今日打卡</h4>
-          <div style="display:flex;gap:10px;align-items:center;">
-            <button type="button" class="glass-btn ${done ? 'done-pill' : 'accent'}" data-toggle-custom="${cm.id}">${done ? '✓ 今天打过了（点击取消）' : '立即打卡'}</button>
-            <button type="button" class="glass-btn" style="color:var(--danger);" data-delete-custom="${cm.id}">删除此模块</button>
+          <h4>今天怎么做${activeAlt ? '（换一个：' + esc(activeAlt.title) + '）' : ''}</h4>
+          <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.65;margin-bottom:8px;">
+            ${esc(plan.cardReason || '')}${activeAlt && activeAlt.desc ? '<br/>' + esc(activeAlt.desc) : ''}
+          </div>
+          <div class="custom-tip-list">
+            ${tips.map(t => `
+              <button type="button" class="custom-tip-item" data-fill-record="${esc((t.title || '') + (t.keyPoint ? '：' + t.keyPoint : ''))}">
+                <div class="custom-tip-top"><span>${esc(t.title || '')}</span><span class="soft-tag">${esc(t.durationOrAmount || '')}</span></div>
+                <div class="custom-tip-key">${esc(t.keyPoint || '')}</div>
+              </button>
+            `).join('')}
+          </div>
+          <div style="font-size:11.5px;color:var(--text-tertiary);margin-top:6px;">点上面任意一条可自动填入下方记录框</div>
+        </div>
+        <div class="detail-section">
+          <div class="custom-safety">⚠️ 安全提示：${safety.map(s => esc(s)).join('；')}</div>
+        </div>
+        <details class="detail-section custom-details">
+          <summary>查看完整方案（${details.length} 部分${alts.length ? ' · ' + alts.length + ' 个备选' : ''}）</summary>
+          ${details.map(sec => `
+            <div style="margin-top:8px;">
+              <div style="font-weight:700;font-size:13px;">${esc(sec.heading || '')}</div>
+              <ul style="margin:4px 0 0 18px;padding:0;font-size:12.5px;color:var(--text-secondary);line-height:1.7;">
+                ${(sec.items || []).map(it => `<li>${esc(it)}</li>`).join('')}
+              </ul>
+            </div>
+          `).join('')}
+          ${alts.length ? `
+            <div style="margin-top:10px;">
+              <div style="font-weight:700;font-size:13px;">备选方案</div>
+              ${alts.map((a, i) => `<div style="font-size:12.5px;color:var(--text-secondary);margin-top:4px;">${i + 1}. <strong>${esc(a.title)}</strong>：${esc(a.desc || '')}</div>`).join('')}
+            </div>
+          ` : ''}
+        </details>
+        <div class="detail-section" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <button type="button" class="mini-chip-btn primary" data-action="custom-alt" data-cmid="${cm.id}">🔁 换一个</button>
+          ${aiReady ? `<button type="button" class="mini-chip-btn" data-action="custom-ai" data-cmid="${cm.id}">✨ 小智 AI 增强</button>` : ''}
+          <button type="button" class="mini-chip-btn" data-delete-custom="${cm.id}" style="color:var(--danger);">删除此模块</button>
+        </div>
+        <div class="detail-section">
+          <h4>今日记录 ${todayRec ? '<span class="soft-tag" style="margin-left:6px;">今日已记录</span>' : ''}</h4>
+          <input class="glass-input" id="custom-record-text" value="${esc(todayRec?.text || '')}" placeholder="${esc((plan.recordFields && plan.recordFields.placeholder) || '记录今天完成了什么…')}" />
+          <input class="glass-input" id="custom-record-note" value="${esc(todayRec?.note || '')}" placeholder="备注（可选）" style="margin-top:8px;" />
+          <div style="display:flex;gap:10px;margin-top:10px;flex-wrap:wrap;align-items:center;">
+            <button type="button" class="glass-btn accent" data-save-custom-record="${cm.id}">${todayRec ? '更新今日记录' : '记录今天'}</button>
+            ${todayRec ? `<span style="font-size:12px;color:var(--text-secondary);">已记录：${esc(todayRec.text)}${todayRec.note ? '（' + esc(todayRec.note) + '）' : ''}</span>` : ''}
           </div>
         </div>
-        ${cmTpl ? `
-          <div class="detail-section">
-            <h4>✨ 为你匹配的「${esc(cmTpl.name)}」建议</h4>
-            <div style="font-size:13px;font-weight:700;margin-bottom:6px;">每日目标：${esc(cmTpl.goal)}</div>
-            <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.75;">${cmTpl.tips.map(t => `<div>· ${esc(t)}</div>`).join('')}</div>
-          </div>
-        ` : ''}
         <div class="detail-section">
-          <h4>最近 30 天记录</h4>
+          <h4>最近 30 天记录（已打卡 ${count30} 天）</h4>
           <div class="heatmap-row">
-            ${last30.map(dk => `<span class="heat-cell ${cm.checkIns?.[dk] ? 'on' : ''}" title="${dk}"></span>`).join('')}
+            ${last30.map(dk => `<span class="heat-cell ${(cm.checkIns && cm.checkIns[dk]) || (cm.records && cm.records[dk]) ? 'on' : ''}" title="${dk}"></span>`).join('')}
           </div>
         </div>
       `;
@@ -2675,8 +2777,23 @@
       body.innerHTML = `
         <form id="custom-add-form" class="detail-section">
           <div style="display:flex;flex-direction:column;gap:10px;">
-            <div><label class="field-label">模块名称</label><input class="glass-input" name="name" placeholder="例如：背单词、冥想、早起喝水" required /></div>
-            <div style="font-size:11.5px;color:var(--text-tertiary);line-height:1.6;">输入名称后会自动匹配对应的每日目标和小建议（如：喝水 / 背单词 / 早睡 / 冥想 / 记账 / 护肤…），创建后直接可用。</div>
+            <div><label class="field-label">模块名称</label><input class="glass-input" name="name" placeholder="例如：喂猫、吃维生素、每天背单词15分钟、练肩、整理房间" required /></div>
+            <div><label class="field-label">类别（可选 · 不选自动识别）</label>
+              <select class="glass-input" name="category">
+                <option value="auto">自动识别</option>
+                <option value="宠物">宠物</option>
+                <option value="健康用药">健康用药</option>
+                <option value="学习">学习</option>
+                <option value="运动">运动</option>
+                <option value="植物">植物</option>
+                <option value="饮食饮水">饮食饮水</option>
+                <option value="家务事务">家务事务</option>
+                <option value="睡眠放松">睡眠放松</option>
+                <option value="其他">其他</option>
+              </select>
+            </div>
+            <div><label class="field-label">补充限制（可选）</label><input class="glass-input" name="extra" placeholder="如：15分钟 / 晚上 / 无器械 / 乳糖不耐 / 不吃糖" /></div>
+            <div style="font-size:11.5px;color:var(--text-tertiary);line-height:1.6;">只输入关键词也会自动生成：今日结论、3~4 条建议、安全提示、完整方案和备选方案，创建后直接可用。</div>
             <div class="form-grid">
               <div><label class="field-label">图标</label><select class="glass-input" name="icon"><option value="water">水滴</option><option value="star">星星</option><option value="check">完成</option><option value="fitness">运动</option><option value="note">笔记</option><option value="sleep">睡眠</option><option value="heart">爱心</option><option value="meal">餐食</option><option value="sun">太阳</option><option value="game">游戏</option><option value="school">学习</option></select></div>
               <div><label class="field-label">主题色</label><select class="glass-input" name="color"><option value="#0E7490">深青</option><option value="#6B57D6">薰衣草紫</option><option value="#4C8C7A">森林绿</option><option value="#C77BC4">樱花粉</option></select></div>
@@ -3177,6 +3294,40 @@
       const sportFeel = e.target.closest('[data-sport-feel]');
       if (sportFeel) { state.sports.prefs = state.sports.prefs || {}; state.sports.prefs.feel = sportFeel.dataset.sportFeel; commit(); renderModalContent(); return; }
 
+      // 自定义模块：点建议自动填入记录框
+      const fillRec = e.target.closest('[data-fill-record]');
+      if (fillRec) {
+        const inp = $('#custom-record-text');
+        if (inp) {
+          const cur = inp.value.trim();
+          const add = fillRec.dataset.fillRecord || '';
+          inp.value = cur ? (cur.includes(add) ? cur : cur + '；' + add) : add;
+          inp.focus();
+          try { inp.setSelectionRange(inp.value.length, inp.value.length); } catch (_) {}
+        }
+        return;
+      }
+
+      // 自定义模块：保存今日记录
+      const saveRec = e.target.closest('[data-save-custom-record]');
+      if (saveRec) {
+        const cm = state.customModules.find(c => c.id === saveRec.dataset.saveCustomRecord);
+        if (!cm) return;
+        const text = ($('#custom-record-text') && $('#custom-record-text').value || '').trim();
+        const note = ($('#custom-record-note') && $('#custom-record-note').value || '').trim();
+        if (!text) { toast('先写一句今天做了什么吧（也可以点上方任意一条建议）'); return; }
+        cm.records = cm.records || {};
+        cm.records[today] = { text, note, at: new Date().toISOString() };
+        cm.checkIns = cm.checkIns || {};
+        cm.checkIns[today] = true;
+        commit();
+        if (activeModal) renderModalContent();
+        fxApi.burst(e.clientX, e.clientY);
+        playTone('celebrate');
+        toast(`已记录「${cm.name}」今天的内容 ✅`);
+        return;
+      }
+
       // 自定义模块打卡与删除
       const togCm = e.target.closest('[data-toggle-custom]');
       if (togCm) {
@@ -3282,6 +3433,21 @@
           }
           commit(); renderModalContent();
           toast('已按你的输入更新方案 ✅');
+        }
+        if (act === 'custom-alt') {
+          const cm = state.customModules.find(c => c.id === (e.target.closest('[data-cmid]') || {}).dataset?.cmid);
+          if (cm) {
+            const plan = ensureCustomPlan(cm);
+            const total = 1 + (Array.isArray(plan.alternatives) ? plan.alternatives.length : 0);
+            plan.altIndex = ((Number(plan.altIndex) || 0) + 1) % total;
+            D.saveState(state);
+            renderModalContent();
+            toast(plan.altIndex === 0 ? '已切回主方案' : '已换成备选方案「' + (plan.alternatives[plan.altIndex - 1].title || '') + '」');
+          }
+        }
+        if (act === 'custom-ai') {
+          const cm = state.customModules.find(c => c.id === (e.target.closest('[data-cmid]') || {}).dataset?.cmid);
+          if (cm) enhanceCustomPlanWithAI(cm);
         }
         if (act === 'open-run') openModal('run');
         if (act === 'run-start') startRun(false);
@@ -3668,19 +3834,27 @@
         e.preventDefault();
         const fd = new FormData(form);
         const name = String(fd.get('name')).trim();
+        if (!name) { toast('请先填写模块名称'); return; }
+        const category = String(fd.get('category') || 'auto');
+        const extra = String(fd.get('extra') || '').trim();
         const tpl = D.findCustomModuleTemplate(name);
+        const plan = D.buildCustomModulePlan({ name, category, extra });
         const chosenIcon = String(fd.get('icon') || 'star');
         const chosenColor = String(fd.get('color') || '#0E7490');
         state.customModules.push({
           id: 'cm_' + Date.now(),
           name,
-          icon: tpl ? tpl.icon : chosenIcon,
-          color: tpl ? tpl.color : chosenColor,
+          // 图标/颜色：优先使用类别模板（如宠物/学习/用药…），否则沿用可选配置
+          icon: plan.icon || (tpl ? tpl.icon : chosenIcon),
+          color: plan.color || (tpl ? tpl.color : chosenColor),
+          category: plan.category,
           tplId: tpl ? tpl.id : null,
+          plan,
           checkIns: {},
+          records: {},
         });
         closeModal(); commit();
-        toast(tpl ? `已创建「${name}」，并匹配到「${tpl.name}」目标与建议` : '已创建自定义模块');
+        toast(`已创建「${name}」：${plan.cardConclusion}`);
         return;
       }
 
