@@ -897,27 +897,49 @@
     const w = state.weather;
     const prefs = state.wardrobe.prefs || { style: 'casual' };
     const note = String(prefs.note || '').trim();
-    // 自由输入优先：根据场合/需求直接定风格，放弃默认
+    // 意图理解：先解析用户需求，再据此定制方案（需求优先，放弃默认）
     let style = prefs.style || 'casual';
+    let preferDark = false, preferWarm = false, preferCool = false, wantColor = '';
     if (note) {
       if (/面试|正式|上班|商务|开会|见客户|答辩/.test(note)) style = 'formal';
       else if (/通勤|上课|出门|日常/.test(note)) style = 'commute';
       else if (/运动|健身|跑步|休闲|约会|逛街|好看/.test(note)) style = 'casual';
+      if (/显瘦|遮肉|苗条|显胖|藏肉|修身/.test(note)) preferDark = true;
+      if (/冷|保暖|怕冷|降温/.test(note)) preferWarm = true;
+      if (/凉快|清爽|夏天|热|透气/.test(note)) preferCool = true;
+      const cm = note.match(/(黑|藏蓝|藏青|深蓝|白|灰|蓝|绿|红|粉|紫|黄|棕|咖|米)/);
+      if (cm) wantColor = cm[1];
     }
     const styleLabel = style === 'commute' ? '通勤' : style === 'formal' ? '正式' : '休闲';
     const feelsLike = (w.temperature || 20) - ((w.windDay || 0) >= 20 ? 3 : 1);
     const rainy = (w.condition || '').includes('雨') || (w.precip || 0) >= 40;
     let needOuter = feelsLike < 23;
     let targetWarmth = feelsLike >= 25 ? 1 : feelsLike >= 20 ? 2 : feelsLike >= 14 ? 3 : 4;
-    if (note && /冷|保暖|怕冷|降温/.test(note)) { needOuter = true; targetWarmth = Math.max(targetWarmth, 4); }
+    if (preferWarm) { needOuter = true; targetWarmth = Math.max(targetWarmth, 4); }
+    if (preferCool) targetWarmth = Math.min(targetWarmth, 2);
+
+    const luminance = (hex) => {
+      const h = String(hex || '').replace('#', '');
+      if (h.length !== 6) return 0.5;
+      const r = parseInt(h.slice(0, 2), 16), g = parseInt(h.slice(2, 4), 16), b = parseInt(h.slice(4, 6), 16);
+      return (0.299 * r + 0.587 * g + 0.114 * b) / 255; // 0=黑 1=白
+    };
 
     const pickByCat = (cat, offset = 0) => {
       const list = items.filter(i => i.category === cat);
       if (!list.length) return null;
-      // 优先选带「风格」标签且匹配的单品，没有则退回全部
       const styled = list.filter(i => i.style === style);
-      const base = styled.length ? styled : list;
-      const sorted = [...base].sort((a, b) => Math.abs(a.warmth - targetWarmth) - Math.abs(b.warmth - targetWarmth));
+      let base = styled.length ? styled : list;
+      if (wantColor) {
+        const colored = base.filter(i => (i.color || '').includes(wantColor));
+        if (colored.length) base = colored;
+      }
+      const sorted = [...base].sort((a, b) => {
+        if (preferDark) return luminance(a.colorHex) - luminance(b.colorHex); // 深色优先
+        if (preferWarm) return b.warmth - a.warmth; // 保暖优先
+        if (preferCool) return a.warmth - b.warmth; // 轻薄优先
+        return Math.abs(a.warmth - targetWarmth) - Math.abs(b.warmth - targetWarmth);
+      });
       return sorted[offset % sorted.length];
     };
 
@@ -932,7 +954,12 @@
     if (bottom) pieces.push(bottom);
     if (shoes) pieces.push(shoes);
 
-    const reason = `按「${styleLabel}」风格 · 体感约 ${feelsLike}°C${rainy ? ' · 有雨' : ''}` + (feelsLike < 23 ? '，适合「内搭 + 轻外搭」方便穿脱' : '，透气单穿最舒适') + (note ? '。你的要求：' + note : '');
+    const intentParts = [];
+    if (preferDark) intentParts.push('已优先深色显瘦款');
+    if (preferWarm) intentParts.push('已加厚保暖');
+    if (preferCool) intentParts.push('已选轻薄透气');
+    if (wantColor) intentParts.push('偏好' + wantColor + '色系');
+    const reason = `按「${styleLabel}」风格 · 体感约 ${feelsLike}°C${rainy ? ' · 有雨' : ''}` + (feelsLike < 23 ? '，适合「内搭 + 轻外搭」方便穿脱' : '，透气单穿最舒适') + (intentParts.length ? '。' + intentParts.join('、') : '') + (note && !intentParts.length ? '。你的要求：' + note : '');
     return { feelsLike, rainy, pieces, reason, style, styleLabel };
   }
 
