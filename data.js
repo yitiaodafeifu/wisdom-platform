@@ -155,10 +155,19 @@
 
   /* ---------- 休闲娱乐推荐 ---------- */
   const LEISURE_PICKS = [
-    { name: '散步听一段播客', minutes: 25, mood: '放空 · 户外微风' },
-    { name: '看一集高分短纪录片', minutes: 35, mood: '充电 · 不刷碎片信息' },
-    { name: '泡杯热茶读 20 页纸质书', minutes: 30, mood: '安静 · 助眠' },
-    { name: '整理手机相册删 30 张废片', minutes: 15, mood: '清爽 · 轻成就感' },
+    { name: '散步听一段播客', minutes: 25, mood: '放空 · 户外微风', keys: ['播客', '散步', '走走', '户外', '透透气'] },
+    { name: '看一集高分短纪录片', minutes: 35, mood: '充电 · 不刷碎片信息', keys: ['纪录片', '看片', '电影', '视频'] },
+    { name: '泡杯热茶读 20 页纸质书', minutes: 30, mood: '安静 · 助眠', keys: ['读书', '看书', '阅读', '纸质书', '热茶'] },
+    { name: '整理手机相册删 30 张废片', minutes: 15, mood: '清爽 · 轻成就感', keys: ['相册', '整理', '清理', '删照片'] },
+    { name: '玩一会儿喜欢的游戏', minutes: 30, mood: '快乐 · 沉浸', keys: ['游戏', '打游戏', '开黑', '手游'] },
+    { name: '听几首喜欢的歌', minutes: 15, mood: '放松 · 愉悦', keys: ['听歌', '音乐', '歌单', '听音乐'] },
+    { name: '追一集喜欢的剧', minutes: 40, mood: '放松 · 沉浸', keys: ['追剧', '看剧', '电视剧', '综艺'] },
+    { name: '画会儿画 / 做手工', minutes: 30, mood: '安静 · 专注', keys: ['画画', '手工', '涂鸦', '手账', '写字'] },
+    { name: '和朋友聊聊天', minutes: 20, mood: '温暖 · 联结', keys: ['聊天', '朋友', '打电话', '视频通话'] },
+    { name: '闭眼冥想 10 分钟', minutes: 10, mood: '安静 · 静心', keys: ['冥想', '呼吸练习', '打坐', '静心'] },
+    { name: '躺下休息 / 小睡一会儿', minutes: 20, mood: '恢复 · 充电', keys: ['睡觉', '午睡', '小睡', '眯一会', '躺一会', '休息'] },
+    { name: '收拾房间 / 做点家务', minutes: 20, mood: '清爽 · 轻成就感', keys: ['打扫', '房间', '家务', '收纳'] },
+    { name: '出门随手拍几张照片', minutes: 20, mood: '发现 · 放松', keys: ['拍照', '摄影', '拍照片'] },
   ];
 
   /* ---------- 小智本地常识库（移植自 life_kb.dart） ---------- */
@@ -717,12 +726,12 @@
       goal = 'shape'; focus = 'full'; feel = 'normal';
       if (/减[肥脂]|瘦|燃脂|暴汗|出汗|体能/.test(note)) { goal = 'fatLoss'; reasons.push('按你说的「' + note + '」→ 减脂燃脂方向'); }
       if (/增肌|长肌肉|力量|壮|维度/.test(note)) { goal = 'muscle'; reasons.push('按你说的「' + note + '」→ 增肌力量方向'); }
-      if (/肚|腹|核心|腰|马甲线/.test(note)) { focus = 'core'; reasons.push('重点练核心/腹部'); }
-      else if (/腿|臀|下肢|深蹲/.test(note)) { focus = 'legs'; reasons.push('重点练腿臀'); }
+      if (/肚|腹|核心|腰|马甲线|平板支撑|卷腹|仰卧起坐/.test(note)) { focus = 'core'; reasons.push('重点练核心/腹部'); }
+      else if (/腿|臀|下肢|深蹲|弓步/.test(note)) { focus = 'legs'; reasons.push('重点练腿臀'); }
       else if (/胸|俯卧撑/.test(note)) { focus = 'chest'; reasons.push('重点练胸'); }
-      else if (/背|划船/.test(note)) { focus = 'back'; reasons.push('重点练背'); }
-      else if (/手臂|臂|拜拜肉|肩/.test(note)) { focus = 'arms'; reasons.push('重点练肩臂'); }
-      if (/放松|拉伸|舒缓|不累|轻/.test(note)) { feel = 'tired'; focus = 'recovery'; reasons.push('按你说的「' + note + '」→ 以放松舒缓为主'); }
+      else if (/背|划船|引体向上/.test(note)) { focus = 'back'; reasons.push('重点练背'); }
+      else if (/手臂|臂|拜拜肉|肩|推举|弯举/.test(note)) { focus = 'arms'; reasons.push('重点练肩臂'); }
+      if (/放松|拉伸|舒缓|不累|轻松|瑜伽|普拉提|柔韧|冥想|恢复/.test(note)) { feel = 'tired'; focus = 'recovery'; reasons.push('按你说的「' + note + '」→ 以放松舒缓为主'); }
     }
 
     let variant = 0;
@@ -808,12 +817,16 @@
     const minutes = p.minutes || 30;
     const note = String(p.note || '').trim();
     const reasons = [];
+    let direct = null;
     if (note) {
       mood = 'relax'; // 自由输入接管后不沿用之前选的心情
-      if (/电影|片|剧|视频|学习|充电|播客/.test(note)) { mood = 'charge'; reasons.push('你想「' + note + '」→ 按充电/内容类推荐'); }
-      else if (/出去|户外|散步|走走|运动|透透气|放松|休息|发呆/.test(note)) { mood = 'relax'; reasons.push('你想「' + note + '」→ 按出门走走/放空推荐'); }
-      else if (/焦虑|烦|静不下来|乱/.test(note)) { mood = 'anxious'; reasons.push('你想「' + note + '」→ 按静心放松推荐'); }
+      direct = findLeisureFromNote(note);
+      if (direct) {
+        reasons.push('按你说的「' + note + '」→ 推荐「' + direct.name + '」');
+      } else if (/焦虑|烦|静不下来|乱/.test(note)) { mood = 'anxious'; reasons.push('你想「' + note + '」→ 按静心放松推荐'); }
       else if (/无聊|没事|打发/.test(note)) { mood = 'bored'; reasons.push('你想「' + note + '」→ 按轻成就感推荐'); }
+      else if (/学习|充电/.test(note)) { mood = 'charge'; reasons.push('你想「' + note + '」→ 按充电/内容类推荐'); }
+      else if (/放松|休息|发呆/.test(note)) { mood = 'relax'; reasons.push('你想「' + note + '」→ 按放空放松推荐'); }
       else reasons.push('你的想法：' + note);
     }
     const scored = LEISURE_PICKS.map(pick => {
@@ -829,35 +842,88 @@
       return { ...pick, score };
     });
     scored.sort((a, b) => b.score - a.score);
-    const pick = scored[0];
-    const moodLabel = (LEISURE_MOODS.find(m => m.key === mood) || {}).label || '放松';
-    reasons.push('按「' + moodLabel + '」+ 可用 ' + minutes + ' 分钟 → 推荐 ' + pick.name);
+    let pick;
+    if (direct) {
+      const idx = scored.findIndex(s => s.name === direct.name);
+      if (idx >= 0) pick = scored.splice(idx, 1)[0];
+      else pick = { ...direct, score: 999 };
+      scored.unshift(pick);
+    } else {
+      pick = scored[0];
+      const moodLabel = (LEISURE_MOODS.find(m => m.key === mood) || {}).label || '放松';
+      reasons.push('按「' + moodLabel + '」+ 可用 ' + minutes + ' 分钟 → 推荐 ' + pick.name);
+    }
     if (pick.minutes > minutes) reasons.push('推荐项目需 ' + pick.minutes + ' 分钟，可缩短进行');
     reasons.push('预期感受：' + (pick.mood || ''));
     return { pick, reasons };
   }
+  function findLeisureFromNote(note) {
+    const t = String(note || '').trim().toLowerCase();
+    if (!t) return null;
+    const all = [];
+    LEISURE_PICKS.forEach(s => {
+      [s.name, ...(s.keys || [])].forEach(k => { if (k && k.length >= 2) all.push({ k: String(k).toLowerCase(), s }); });
+    });
+    all.sort((a, b) => b.k.length - a.k.length);
+    for (const item of all) { if (t.includes(item.k)) return item.s; }
+    return null;
+  }
 
   /* ---------- 运动偏好与推荐 ---------- */
   const SPORT_LIBRARY = [
-    { id: 'run', name: '跑步', type: '有氧', kcal: 10, outdoor: true, min: 30, tips: '前脚掌或全掌落地，配速以能说话为准' },
-    { id: 'walk', name: '快走', type: '有氧', kcal: 5, outdoor: true, min: 30, tips: '摆臂带动节奏，步子放大一点' },
-    { id: 'cycle', name: '骑行', type: '有氧', kcal: 8, outdoor: true, min: 40, tips: '坐垫调到腿微曲，注意安全' },
-    { id: 'swim', name: '游泳', type: '有氧', kcal: 12, outdoor: false, min: 40, tips: '循序渐进，注意换气节奏' },
-    { id: 'jump_rope', name: '跳绳', type: '有氧', kcal: 12, outdoor: false, min: 15, tips: '前脚掌落地，手腕发力甩绳' },
-    { id: 'badminton', name: '羽毛球', type: '球类', kcal: 9, outdoor: false, min: 45, tips: '充分热身，注意步伐移动' },
-    { id: 'basketball', name: '篮球', type: '球类', kcal: 10, outdoor: true, min: 60, tips: '护好脚踝，量力而行' },
-    { id: 'table_tennis', name: '乒乓球', type: '球类', kcal: 6, outdoor: false, min: 30, tips: '以腰带动，别只用手腕' },
-    { id: 'yoga', name: '瑜伽', type: '柔韧', kcal: 4, outdoor: false, min: 30, tips: '配合呼吸，不硬拉不硬压' },
-    { id: 'taichi', name: '太极', type: '柔韧', kcal: 3, outdoor: true, min: 30, tips: '动作缓慢，重心稳' },
-    { id: 'hiking', name: '爬山/徒步', type: '有氧', kcal: 9, outdoor: true, min: 90, tips: '带够水，量力而行' },
-    { id: 'stretch', name: '拉伸放松', type: '柔韧', kcal: 2, outdoor: false, min: 15, tips: '每个部位 20-30 秒，别弹震' },
+    { id: 'run', name: '跑步', type: '有氧', kcal: 10, outdoor: true, min: 30, tips: '前脚掌或全掌落地，配速以能说话为准', keys: ['跑步', '晨跑', '夜跑', '慢跑', '长跑', '马拉松'] },
+    { id: 'walk', name: '快走', type: '有氧', kcal: 5, outdoor: true, min: 30, tips: '摆臂带动节奏，步子放大一点', keys: ['快走', '健走', '步行'] },
+    { id: 'stroll', name: '散步', type: '有氧', kcal: 3, outdoor: true, min: 30, tips: '放慢脚步，放松身心', keys: ['散步', '遛弯'] },
+    { id: 'cycle', name: '骑行', type: '有氧', kcal: 8, outdoor: true, min: 40, tips: '坐垫调到腿微曲，注意安全', keys: ['骑行', '骑车', '单车', '自行车', '公路车'] },
+    { id: 'swim', name: '游泳', type: '有氧', kcal: 12, outdoor: false, min: 40, tips: '循序渐进，注意换气节奏', keys: ['游泳', '泳池', '蛙泳', '自由泳'] },
+    { id: 'jump_rope', name: '跳绳', type: '有氧', kcal: 12, outdoor: false, min: 15, tips: '前脚掌落地，手腕发力甩绳', keys: ['跳绳'] },
+    { id: 'stairs', name: '爬楼梯', type: '有氧', kcal: 9, outdoor: false, min: 15, tips: '上楼用力、下楼护膝，量力而行', keys: ['爬楼梯', '爬楼', '登楼'] },
+    { id: 'rowing', name: '划船机', type: '有氧', kcal: 8, outdoor: false, min: 20, tips: '腿→髋→手臂依次发力，回程相反', keys: ['划船机', '划船'] },
+    { id: 'elliptical', name: '椭圆机', type: '有氧', kcal: 7, outdoor: false, min: 20, tips: '膝盖别锁死，匀速踩踏', keys: ['椭圆机'] },
+    { id: 'aerobics', name: '健身操', type: '有氧', kcal: 7, outdoor: false, min: 30, tips: '跟节奏做，注意落地缓冲', keys: ['健身操', '有氧操', '跳操', '帕梅拉', '有氧运动'] },
+    { id: 'dance', name: '跳舞', type: '有氧', kcal: 7, outdoor: false, min: 30, tips: '先热身关节，跟着音乐放松跳', keys: ['跳舞', '舞蹈', '街舞', '爵士舞', '广场舞'] },
+    { id: 'boxing', name: '拳击有氧', type: '有氧', kcal: 9, outdoor: false, min: 30, tips: '出拳吐气、收拳护脸，手腕缠好', keys: ['拳击', '搏击', '打拳', '空击'] },
+    { id: 'badminton', name: '羽毛球', type: '球类', kcal: 9, outdoor: false, min: 45, tips: '充分热身，注意步伐移动', keys: ['羽毛球'] },
+    { id: 'basketball', name: '篮球', type: '球类', kcal: 10, outdoor: true, min: 60, tips: '护好脚踝，量力而行', keys: ['篮球'] },
+    { id: 'football', name: '足球', type: '球类', kcal: 10, outdoor: true, min: 60, tips: '充分热身，注意对抗安全', keys: ['足球', '踢球'] },
+    { id: 'volleyball', name: '排球', type: '球类', kcal: 6, outdoor: true, min: 45, tips: '注重落地缓冲，保护手腕', keys: ['排球'] },
+    { id: 'tennis', name: '网球', type: '球类', kcal: 8, outdoor: true, min: 60, tips: '先热身肩肘，注意转体发力', keys: ['网球'] },
+    { id: 'table_tennis', name: '乒乓球', type: '球类', kcal: 6, outdoor: false, min: 30, tips: '以腰带动，别只用手腕', keys: ['乒乓球'] },
+    { id: 'frisbee', name: '飞盘', type: '球类', kcal: 6, outdoor: true, min: 45, tips: '跑动前充分热身，注意场地安全', keys: ['飞盘'] },
+    { id: 'strength', name: '力量训练', type: '力量', kcal: 6, outdoor: false, min: 30, tips: '动作标准优先，循序渐进加重量', keys: ['力量训练', '力量', '撸铁', '哑铃', '器械'] },
+    { id: 'rock_climb', name: '攀岩', type: '力量', kcal: 8, outdoor: false, min: 60, tips: '先热身手指与肩，量力选难度，注意保护', keys: ['攀岩', '抱石'] },
+    { id: 'yoga', name: '瑜伽', type: '柔韧', kcal: 4, outdoor: false, min: 30, tips: '配合呼吸，不硬拉不硬压', keys: ['瑜伽'] },
+    { id: 'pilates', name: '普拉提', type: '柔韧', kcal: 4, outdoor: false, min: 30, tips: '核心收紧，动作慢而稳', keys: ['普拉提'] },
+    { id: 'taichi', name: '太极', type: '柔韧', kcal: 3, outdoor: true, min: 30, tips: '动作缓慢，重心稳', keys: ['太极', '八段锦'] },
+    { id: 'stretch', name: '拉伸放松', type: '柔韧', kcal: 2, outdoor: false, min: 15, tips: '每个部位 20-30 秒，别弹震', keys: ['拉伸', '放松操', '伸懒腰'] },
+    { id: 'hiking', name: '爬山/徒步', type: '有氧', kcal: 9, outdoor: true, min: 90, tips: '带够水，量力而行', keys: ['爬山', '徒步', '登山', '远足'] },
+    { id: 'skateboard', name: '滑板', type: '有氧', kcal: 6, outdoor: true, min: 30, tips: '佩戴护具，选平整场地', keys: ['滑板', '长板'] },
+    { id: 'roller', name: '轮滑', type: '有氧', kcal: 6, outdoor: true, min: 30, tips: '戴好头盔护膝，先练刹车', keys: ['轮滑', '溜冰', '滑轮'] },
   ];
   const SPORT_TYPES = [
     { key: '全部', label: '全部' },
     { key: '有氧', label: '有氧' },
     { key: '球类', label: '球类' },
+    { key: '力量', label: '力量' },
     { key: '柔韧', label: '柔韧' },
   ];
+
+  // 从用户自由输入里识别具体运动项目（长关键词优先）
+  function findSportFromNote(note) {
+    const t = String(note || '').trim().toLowerCase();
+    if (!t) return null;
+    const all = [];
+    SPORT_LIBRARY.forEach(s => {
+      [s.name, ...(s.keys || [])].forEach(k => {
+        if (k && k.length >= 2) all.push({ k: String(k).toLowerCase(), s });
+      });
+    });
+    all.sort((a, b) => b.k.length - a.k.length);
+    for (const item of all) {
+      if (t.includes(item.k)) return item.s;
+    }
+    return null;
+  }
   const SPORT_VENUES = [
     { key: '不限', label: '不限' },
     { key: '室内', label: '室内' },
@@ -881,16 +947,22 @@
     const note = String(p.note || '').trim();
     const reasons = [];
 
-    // 自由输入 → 关键词理解，给出针对性建议；并放弃之前点选的内置选项
+    // 自由输入 → 先看用户有没有点名具体运动，再按关键词理解；并放弃之前点选的内置选项
     let boostHigh = false, boostGentle = false, wantIndoor = false;
+    let direct = null;
     if (note) {
       type = '全部'; venue = '不限'; feel = 'normal';
-      if (/减[肥脂]|瘦|燃脂|暴汗|出汗|提高心肺|体能/.test(note)) { boostHigh = true; reasons.push('你想「' + note + '」→ 优先选消耗更高的运动'); }
-      if (/放松|舒缓|静|缓解|拉伸|不累|轻松/.test(note)) { boostGentle = true; reasons.push('你想「' + note + '」→ 以放松、低强度为主'); }
-      if (/在家|室内|场地小|家里/.test(note)) { wantIndoor = true; reasons.push('你在家/室内 → 优先无场地要求的运动'); }
-      if (/室外|户外|出去|公园/.test(note)) { venue = '室外'; reasons.push('你想去室外运动'); }
-      if (/累|疲惫/.test(note)) { feel = 'tired'; reasons.push('今天有点累 → 选温和一点的'); }
-      if (!/减[肥脂]|瘦|燃脂|出汗|心肺|体能|放松|舒缓|静|缓解|拉伸|不累|轻松|在家|室内|场地小|家里|室外|户外|出去|公园|累|疲惫/.test(note)) {
+      direct = findSportFromNote(note);
+      if (direct) {
+        reasons.push('按你说的「' + note + '」→ 推荐「' + direct.name + '」');
+      } else {
+        if (/减[肥脂]|瘦|燃脂|暴汗|出汗|提高心肺|体能/.test(note)) { boostHigh = true; reasons.push('你想「' + note + '」→ 优先选消耗更高的运动'); }
+        if (/放松|舒缓|静|缓解|拉伸|不累|轻松/.test(note)) { boostGentle = true; reasons.push('你想「' + note + '」→ 以放松、低强度为主'); }
+        if (/在家|室内|场地小|家里/.test(note)) { wantIndoor = true; reasons.push('你在家/室内 → 优先无场地要求的运动'); }
+        if (/室外|户外|出去|公园/.test(note)) { venue = '室外'; reasons.push('你想去室外运动'); }
+        if (/累|疲惫/.test(note)) { feel = 'tired'; reasons.push('今天有点累 → 选温和一点的'); }
+      }
+      if (!direct && !/减[肥脂]|瘦|燃脂|出汗|心肺|体能|放松|舒缓|静|缓解|拉伸|不累|轻松|在家|室内|场地小|家里|室外|户外|出去|公园|累|疲惫/.test(note)) {
         reasons.push('你的想法：' + note + '（已纳入考虑）');
       }
     }
@@ -925,15 +997,27 @@
       return { ...s, score };
     });
     scored.sort((a, b) => b.score - a.score);
-    const pick = scored[0];
+    let pick;
+    if (direct) {
+      // 用户点名的运动直接置顶（哪怕天气/时长条件不理想也先按用户说的来）
+      const idx = scored.findIndex(s => s.id === direct.id);
+      if (idx >= 0) pick = scored.splice(idx, 1)[0];
+      else pick = { ...direct, score: 9999 };
+      scored.unshift(pick);
+      if (rainy && direct.outdoor) reasons.push('今天可能有雨，户外运动注意天气或改室内');
+    } else {
+      pick = scored[0];
+    }
 
-    if (rainy) reasons.push('今天可能有雨 → 优先室内运动');
-    if (type !== '全部') reasons.push('你偏好「' + type + '」类运动');
-    if (venue !== '不限') reasons.push('场地偏好：' + venue);
-    if (feel === 'tired') reasons.push('今天有点疲惫 → 选温和一点的');
-    else if (feel === 'sore') reasons.push('身体有酸痛 → 以放松为主');
-    if (g === 'male') reasons.push('参考男性偏好，略微偏向球类/较高强度（不是必须，可随时换）');
-    else reasons.push('参考女性偏好，略微偏向柔韧/轻有氧（不是必须，可随时换）');
+    if (!direct) {
+      if (rainy) reasons.push('今天可能有雨 → 优先室内运动');
+      if (type !== '全部') reasons.push('你偏好「' + type + '」类运动');
+      if (venue !== '不限') reasons.push('场地偏好：' + venue);
+      if (feel === 'tired') reasons.push('今天有点疲惫 → 选温和一点的');
+      else if (feel === 'sore') reasons.push('身体有酸痛 → 以放松为主');
+      if (g === 'male') reasons.push('参考男性偏好，略微偏向球类/较高强度（不是必须，可随时换）');
+      else reasons.push('参考女性偏好，略微偏向柔韧/轻有氧（不是必须，可随时换）');
+    }
     const kcalFactor = g === 'male' ? 1 : 0.9; // 女性单位时间热量消耗估算略低
     const estKcal = Math.round(pick.kcal * Math.max(1, minutes / pick.min) * kcalFactor);
     reasons.push('推荐「' + pick.name + '」约 ' + pick.min + ' 分钟 · 约 ' + estKcal + ' 千卡');
@@ -1185,16 +1269,19 @@
     let style = prefs.style || 'casual';
     let noteStyleHit = false;
     let preferDark = false, preferWarm = false, preferCool = false, wantColor = '';
+    let wantCatWord = '';
     if (noteMode) {
       if (/面试|正式|上班|商务|开会|见客户|答辩/.test(note)) { style = 'formal'; noteStyleHit = true; }
       else if (/通勤|上课/.test(note)) { style = 'commute'; noteStyleHit = true; }
-      else if (/运动|健身|跑步|休闲|约会|逛街/.test(note)) { style = 'casual'; noteStyleHit = true; }
+      else if (/运动|健身|跑步|休闲|约会|逛街|甜美|温柔|可爱/.test(note)) { style = 'casual'; noteStyleHit = true; }
       if (!noteStyleHit) style = ''; // 输入没有指定风格 → 不套用任何内置风格（也不沿用之前点的）
       if (/显瘦|遮肉|苗条|显胖|藏肉|修身/.test(note)) preferDark = true;
       if (/冷|保暖|怕冷|降温/.test(note)) preferWarm = true;
       if (/凉快|清爽|夏天|热|透气/.test(note)) preferCool = true;
       const cm = note.match(/(黑|藏蓝|藏青|深蓝|白|灰|蓝|绿|红|粉|紫|黄|棕|咖|米)/);
       if (cm) wantColor = cm[1];
+      const catMatch = note.match(/(卫衣|衬衫|T恤|t恤|针织|毛衣|开衫|夹克|风衣|羽绒服|外套|牛仔裤|休闲裤|长裤|短裤|半身裙|连衣裙|裙子|裤|鞋|靴)/);
+      if (catMatch) wantCatWord = catMatch[1];
     }
     const styleLabel = noteMode
       ? (noteStyleHit ? (style === 'commute' ? '通勤' : style === 'formal' ? '正式' : '休闲') : '个性定制')
@@ -1205,6 +1292,7 @@
     let targetWarmth = feelsLike >= 25 ? 1 : feelsLike >= 20 ? 2 : feelsLike >= 14 ? 3 : 4;
     if (preferWarm) { needOuter = true; targetWarmth = Math.max(targetWarmth, 4); }
     if (preferCool) targetWarmth = Math.min(targetWarmth, 2);
+    if (wantCatWord && /外套|夹克|风衣|羽绒|开衫|卫衣|毛衣|针织/.test(wantCatWord)) needOuter = true;
 
     const luminance = (hex) => {
       const h = String(hex || '').replace('#', '');
@@ -1221,6 +1309,10 @@
       if (wantColor) {
         const colored = base.filter(i => (i.color || '').includes(wantColor));
         if (colored.length) base = colored;
+      }
+      if (wantCatWord) {
+        const named = base.filter(i => i.name.includes(wantCatWord) || (wantCatWord === 'T恤' && /T/i.test(i.name)) || (wantCatWord === 't恤' && /T/i.test(i.name)));
+        if (named.length) base = named;
       }
       const sorted = [...base].sort((a, b) => {
         if (preferDark) return luminance(a.colorHex) - luminance(b.colorHex); // 深色优先
@@ -1247,6 +1339,7 @@
     if (preferWarm) intentParts.push('加厚保暖');
     if (preferCool) intentParts.push('选轻薄透气');
     if (wantColor) intentParts.push('偏好' + wantColor + '色系');
+    if (wantCatWord) intentParts.push('优先' + wantCatWord);
     const baseReason = noteMode
       ? `按你的要求「${note}」定制` + (noteStyleHit ? `（${styleLabel}风格）` : '') + ` · 体感约 ${feelsLike}°C${rainy ? ' · 有雨' : ''}` + (feelsLike < 23 ? '，适合「内搭 + 轻外搭」方便穿脱' : '，透气单穿最舒适')
       : `按「${styleLabel}」风格 · 体感约 ${feelsLike}°C${rainy ? ' · 有雨' : ''}` + (feelsLike < 23 ? '，适合「内搭 + 轻外搭」方便穿脱' : '，透气单穿最舒适');
