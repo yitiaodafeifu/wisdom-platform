@@ -2786,7 +2786,7 @@ JSON 格式：
         <div class="detail-section" style="padding-bottom:10px;">
           <label class="field-label">你的具体想法 / 目标（随便写，按需求重新生成方案）</label>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <input class="glass-input" id="custom-goal-input" style="flex:1;min-width:160px;" value="${esc(goalVal)}" placeholder="如：减脂餐 乳糖不耐 / 旅游成都3天 / 练肩 / 每天15分钟" />
+            <input class="glass-input" id="custom-goal-input" style="flex:1;min-width:160px;" value="${esc(goalVal)}" />
             <button type="button" class="glass-btn accent" data-action="custom-generate-from-goal" data-cmid="${cm.id}">✨ 按需求生成方案</button>
           </div>
         </div>
