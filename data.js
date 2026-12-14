@@ -245,7 +245,7 @@
 
     return {
       userName: '小黄同学',
-      theme: 'auto', // auto | light | dark
+      theme: 'light', // auto | light | dark
       soundEnabled: true,
       ambientNoise: false,
       notificationsEnabled: false,
@@ -428,6 +428,8 @@
         return init;
       }
       const parsed = JSON.parse(raw);
+      // 迁移：旧默认「auto」现在统一回落到浅色，避免夜间自动切暗色让用户误以为颜色变了
+      if (parsed.theme === 'auto') parsed.theme = 'light';
       return Object.assign(createDemoState(), parsed);
     } catch (_) {
       return createDemoState();
