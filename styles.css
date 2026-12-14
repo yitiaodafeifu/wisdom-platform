@@ -758,6 +758,22 @@ body[data-theme="dark"] .glass-card::before {
   box-shadow: 0 4px 12px rgba(107, 87, 214, 0.24);
 }
 
+/* 个性化偏好输入面板 */
+.pref-group {
+  margin-bottom: 12px;
+}
+
+.pref-group .field-label {
+  display: block;
+  margin-bottom: 6px;
+}
+
+.pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 /* 时间轴卡片 */
 .timeline-card {
   padding: 20px;

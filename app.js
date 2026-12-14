@@ -707,7 +707,7 @@
     }
 
     if (m.id === 'meals') {
-      const plan = D.MEAL_PLANS[(state.meals.variant || 0) % D.MEAL_PLANS.length];
+      const plan = D.buildMealRecommendation(state.meals.prefs || {}).plan;
       const log = state.meals.logs[today] || {};
       const doneCount = [log.breakfast, log.lunch, log.dinner].filter(Boolean).length;
       const flipped = flippedCards.has('meals');
@@ -765,7 +765,7 @@
     }
 
     if (m.id === 'fitness') {
-      const plan = D.FITNESS_VARIANTS[(state.fitness.variant || 0) % D.FITNESS_VARIANTS.length];
+      const plan = D.buildFitnessRecommendation(state.fitness.prefs || {}).plan;
       const log = state.fitness.logs[today];
       const done = !!log?.done;
       const flipped = flippedCards.has('fitness');
@@ -1420,20 +1420,44 @@
 
     if (activeModal === 'meals') {
       const log = state.meals.logs[today] || {};
-      const plan = D.MEAL_PLANS[(state.meals.variant || 0) % D.MEAL_PLANS.length];
+      state.meals.prefs = state.meals.prefs || { goal: 'maintain', allergies: [], people: 1, ingredients: '', minutes: 30, feel: 'normal', sweetTooth: false };
+      const prefs = state.meals.prefs;
+      const rec = D.buildMealRecommendation(prefs);
+      const plan = rec.plan;
       titleWrap.innerHTML = `${iconChipHtml('meal', '#C09358')}<div><div style="font-size:16px;font-weight:750;">吃饭 · 食谱与打卡</div><div style="font-size:12px;color:var(--text-secondary);">${esc(plan.name)}</div></div>`;
       body.innerHTML = `
         <div class="detail-section">
-          <h4>切换饮食方案</h4>
-          <div style="display:flex;flex-wrap:wrap;gap:8px;">
-            ${D.MEAL_PLANS.map((p, i) => `
-              <button type="button" class="filter-pill ${state.meals.variant % D.MEAL_PLANS.length === i ? 'active' : ''}" data-set-meal-variant="${i}">${esc(p.name)}</button>
-            `).join('')}
+          <h4>你的需求（改完下面推荐实时更新）</h4>
+          <div class="pref-group">
+            <label class="field-label">目标</label>
+            <div class="pill-row">${D.MEAL_GOALS.map(g => `<button type="button" class="filter-pill ${prefs.goal === g.key ? 'active' : ''}" data-meal-goal="${g.key}">${g.label}</button>`).join('')}</div>
+          </div>
+          <div class="pref-group">
+            <label class="field-label">忌口 / 过敏（可多选）</label>
+            <div class="pill-row">${D.ALLERGEN_OPTIONS.map(a => `<button type="button" class="filter-pill ${(prefs.allergies || []).includes(a) ? 'active' : ''}" data-meal-allergy="${a}">${a}</button>`).join('')}</div>
+          </div>
+          <div class="form-grid">
+            <div><label class="field-label">用餐人数</label><input class="glass-input" type="number" id="meal-people" min="1" max="10" value="${prefs.people || 1}" /></div>
+            <div><label class="field-label">每餐可用时间 (分钟)</label><input class="glass-input" type="number" id="meal-minutes" min="5" max="120" value="${prefs.minutes || 30}" /></div>
+          </div>
+          <div class="pref-group">
+            <label class="field-label">家里现有食材（逗号分隔）</label>
+            <input class="glass-input" id="meal-ingredients" value="${esc(prefs.ingredients || '')}" placeholder="如：鸡胸肉,西兰花,鸡蛋" />
+          </div>
+          <div class="pref-group">
+            <label class="field-label">今天身体状态</label>
+            <div class="pill-row">${D.MEAL_FEELS.map(f => `<button type="button" class="filter-pill ${prefs.feel === f.key ? 'active' : ''}" data-meal-feel="${f.key}">${f.label}</button>`).join('')}</div>
+          </div>
+          <div class="pref-group">
+            <label class="field-label">口味</label>
+            <button type="button" class="filter-pill ${prefs.sweetTooth ? 'active' : ''}" data-meal-sweet>${prefs.sweetTooth ? '🍬 偏甜口' : '甜口：关'}</button>
           </div>
         </div>
+
         <div class="detail-section">
-          <h4>${esc(plan.name)}（${plan.totalCalories} 千卡 · ${esc(plan.tag)}）</h4>
-          <div class="meal-pills" style="margin-top:10px;">
+          <h4>推荐方案：${esc(plan.name)}（${plan.totalCalories} 千卡 · ${esc(plan.tag)}）</h4>
+          <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.7;margin:6px 0 10px;">${rec.reasons.map(r => `<div>· ${esc(r)}</div>`).join('')}</div>
+          <div class="meal-pills">
             ${[
               { key: 'breakfast', label: '早餐', item: plan.breakfast },
               { key: 'lunch', label: '午餐', item: plan.lunch },
@@ -1451,7 +1475,10 @@
     }
 
     if (activeModal === 'fitness') {
-      const plan = D.FITNESS_VARIANTS[(state.fitness.variant || 0) % D.FITNESS_VARIANTS.length];
+      state.fitness.prefs = state.fitness.prefs || { goal: 'shape', level: 'beginner', minutes: 15, focus: 'full', equipment: 'none', quiet: false, feel: 'normal' };
+      const prefs = state.fitness.prefs;
+      const rec = D.buildFitnessRecommendation(prefs);
+      const plan = rec.plan;
       const log = state.fitness.logs[today];
       const mins = String(Math.floor(fitnessTimer.seconds / 60)).padStart(2, '0');
       const secs = String(fitnessTimer.seconds % 60).padStart(2, '0');
@@ -1471,12 +1498,46 @@
       titleWrap.innerHTML = `${iconChipHtml('fitness', '#6B9B6E')}<div><div style="font-size:16px;font-weight:750;">健身训练</div><div style="font-size:12px;color:var(--text-secondary);">${esc(plan.name)}</div></div>`;
       body.innerHTML = `
         <div class="detail-section">
-          <h4>选择方案（第 ${(state.fitness.variant % D.FITNESS_VARIANTS.length) + 1} / ${D.FITNESS_VARIANTS.length} 套）</h4>
-          <div style="display:flex;flex-wrap:wrap;gap:8px;">
-            ${D.FITNESS_VARIANTS.map((p, i) => `
-              <button type="button" class="filter-pill ${state.fitness.variant % D.FITNESS_VARIANTS.length === i ? 'active' : ''}" data-set-fitness-variant="${i}">${esc(p.name)}</button>
-            `).join('')}
+          <h4>你的需求（改完下面推荐实时更新）</h4>
+          <div class="pref-group">
+            <label class="field-label">目标</label>
+            <div class="pill-row">${D.FITNESS_GOALS.map(g => `<button type="button" class="filter-pill ${prefs.goal === g.key ? 'active' : ''}" data-fit-goal="${g.key}">${g.label}</button>`).join('')}</div>
           </div>
+          <div class="pref-group">
+            <label class="field-label">想练的部位</label>
+            <div class="pill-row">${D.FITNESS_FOCUSES.map(f => `<button type="button" class="filter-pill ${prefs.focus === f.key ? 'active' : ''}" data-fit-focus="${f.key}">${f.label}</button>`).join('')}</div>
+          </div>
+          <div class="form-grid">
+            <div><label class="field-label">想练时长 (分钟)</label><input class="glass-input" type="number" id="fit-minutes" min="5" max="120" value="${prefs.minutes || 15}" /></div>
+            <div><label class="field-label">水平</label><select class="glass-input" id="fit-level">${D.FITNESS_LEVELS.map(l => `<option value="${l.key}" ${prefs.level === l.key ? 'selected' : ''}>${l.label}</option>`).join('')}</select></div>
+          </div>
+          <div class="pref-group">
+            <label class="field-label">有无器械</label>
+            <div class="pill-row">${D.FITNESS_EQUIPMENTS.map(eq => `<button type="button" class="filter-pill ${prefs.equipment === eq.key ? 'active' : ''}" data-fit-equipment="${eq.key}">${eq.label}</button>`).join('')}</div>
+          </div>
+          <div class="pref-group">
+            <label class="field-label">今天身体状态</label>
+            <div class="pill-row">${D.FITNESS_FEELS.map(f => `<button type="button" class="filter-pill ${prefs.feel === f.key ? 'active' : ''}" data-fit-feel="${f.key}">${f.label}</button>`).join('')}</div>
+          </div>
+          <div class="pref-group">
+            <label class="field-label">环境</label>
+            <button type="button" class="filter-pill ${prefs.quiet ? 'active' : ''}" data-fit-quiet>${prefs.quiet ? '🤫 低噪音（宿舍/夜间）' : '低噪音：关'}</button>
+          </div>
+        </div>
+
+        <div class="detail-section">
+          <h4>推荐方案：${esc(plan.name)}（${plan.minutes} 分钟 · ${plan.calories} 千卡）</h4>
+          <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.7;margin:6px 0 10px;">${rec.reasons.map(r => `<div>· ${esc(r)}</div>`).join('')}</div>
+          <div style="font-size:12px;font-weight:700;color:var(--text-tertiary);margin-bottom:6px;">为你挑选的动作（${rec.exercises.length} 个）</div>
+          ${rec.exercises.map(ex => `
+            <div style="padding:8px 0;border-bottom:1px solid var(--glass-hairline);">
+              <div style="display:flex;justify-content:space-between;font-weight:650;font-size:13.5px;">
+                <span>${esc(ex.name)}</span>
+                <span style="color:var(--accent);">${esc(ex.reps)}</span>
+              </div>
+              <div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">${(ex.cues || []).map(esc).join(' · ')}</div>
+            </div>
+          `).join('')}
         </div>
 
         <div class="detail-section" style="text-align:center;">
@@ -1486,19 +1547,6 @@
             <button type="button" class="glass-btn accent" data-action="toggle-fitness-timer">${fitnessTimer.running ? '暂停计时' : '开始训练'}</button>
             <button type="button" class="glass-btn done-pill" data-action="finish-fitness">${log?.done ? '更新今日完成记录' : '完成训练并打卡'}</button>
           </div>
-        </div>
-
-        <div class="detail-section">
-          <h4>动作清单（预计 ${plan.minutes} 分钟 · ${plan.calories} 千卡）</h4>
-          ${plan.exercises.map(ex => `
-            <div style="padding:8px 0;border-bottom:1px solid var(--glass-hairline);">
-              <div style="display:flex;justify-content:space-between;font-weight:650;font-size:13.5px;">
-                <span>${esc(ex.name)}</span>
-                <span style="color:var(--accent);">${esc(ex.prescription)}</span>
-              </div>
-              <div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">要点：${esc(ex.cue)}</div>
-            </div>
-          `).join('')}
         </div>
 
         <div class="detail-section">
@@ -1721,6 +1769,7 @@
           <div style="display:flex;gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap;">
             <button type="button" class="glass-btn accent" data-action="import-course-text">解析并导入</button>
             <label class="glass-btn" style="cursor:pointer;margin:0;">导入 CSV / TXT 文件<input type="file" id="course-file-input" accept=".csv,.txt" style="display:none" /></label>
+            <label class="glass-btn" style="cursor:pointer;margin:0;">导入 Excel (.xlsx)<input type="file" id="course-excel-input" accept=".xlsx,.xls" style="display:none" /></label>
           </div>
           <div id="course-import-result" style="font-size:12px;margin-top:8px;line-height:1.7;color:var(--text-secondary);"></div>
         </div>
@@ -1778,14 +1827,22 @@
     }
 
     if (activeModal === 'wardrobe') {
+      state.wardrobe.prefs = state.wardrobe.prefs || { style: 'casual' };
       const wp = D.buildWardrobePlan(state);
-      titleWrap.innerHTML = `${iconChipHtml('shirt', '#C77BC4')}<div><div style="font-size:16px;font-weight:750;">衣品穿搭 · 智能衣橱</div><div style="font-size:12px;color:var(--text-secondary);">根据今日体感 ${wp.feelsLike}°C 自动配衣</div></div>`;
+      titleWrap.innerHTML = `${iconChipHtml('shirt', '#C77BC4')}<div><div style="font-size:16px;font-weight:750;">衣品穿搭 · 智能衣橱</div><div style="font-size:12px;color:var(--text-secondary);">${esc(wp.styleLabel)} 风格 · 体感 ${wp.feelsLike}°C</div></div>`;
       body.innerHTML = `
+        <div class="detail-section">
+          <h4>今天想穿的风格（结合天气出建议）</h4>
+          <div class="pill-row">
+            ${D.STYLE_OPTIONS.map(s => `<button type="button" class="filter-pill ${wp.style === s.key ? 'active' : ''}" data-wardrobe-style="${s.key}">${s.label}</button>`).join('')}
+          </div>
+        </div>
         <div class="detail-section">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
             <h4 style="margin:0;">今日推荐搭配</h4>
             <button type="button" class="mini-chip-btn" data-action="cycle-outfit">换一套搭配</button>
           </div>
+          <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:10px;">${esc(wp.reason)}</div>
           <div class="outfit-row">
             ${wp.pieces.map(p => `
               <div class="outfit-piece">
@@ -1802,6 +1859,7 @@
           <div class="form-grid">
             <div><label class="field-label">单品名称</label><input class="glass-input" name="name" placeholder="如：卡其色风衣" required /></div>
             <div><label class="field-label">分类</label><select class="glass-input" name="category"><option value="top">上衣</option><option value="bottom">下装</option><option value="outer">外套</option><option value="shoes">鞋履</option></select></div>
+            <div><label class="field-label">风格标签</label><select class="glass-input" name="style"><option value="">不标记</option><option value="casual">休闲</option><option value="commute">通勤</option><option value="formal">正式</option></select></div>
             <div><label class="field-label">色系名称</label><input class="glass-input" name="color" value="米白" /></div>
             <div><label class="field-label">保暖度 (1轻薄 - 5羽绒)</label><input class="glass-input" type="number" name="warmth" min="1" max="5" value="3" /></div>
           </div>
@@ -1872,11 +1930,32 @@
     }
 
     if (activeModal === 'entertainment') {
+      state.entertainment.prefs = state.entertainment.prefs || { mood: 'relax', minutes: 30 };
+      const ep = state.entertainment.prefs;
+      const rec = D.buildLeisureRecommendation(ep);
       const log = state.entertainment.logs[today];
       titleWrap.innerHTML = `${iconChipHtml('game', '#8A6BA8')}<div><div style="font-size:16px;font-weight:750;">娱乐与放松</div><div style="font-size:12px;color:var(--text-secondary);">高质量休息也是生产力的组成部分</div></div>`;
       body.innerHTML = `
         <div class="detail-section">
-          <h4>今日休闲灵感</h4>
+          <h4>你现在的状态（改完下面推荐实时更新）</h4>
+          <div class="pref-group">
+            <label class="field-label">心情</label>
+            <div class="pill-row">${D.LEISURE_MOODS.map(m => `<button type="button" class="filter-pill ${ep.mood === m.key ? 'active' : ''}" data-ent-mood="${m.key}">${m.label}</button>`).join('')}</div>
+          </div>
+          <div class="pref-group">
+            <label class="field-label">可用时长 (分钟)</label>
+            <input class="glass-input" type="number" id="ent-minutes" min="5" max="240" value="${ep.minutes || 30}" />
+          </div>
+        </div>
+
+        <div class="detail-section">
+          <h4>推荐：${esc(rec.pick.name)}（${rec.pick.minutes} 分钟）</h4>
+          <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.7;margin:6px 0 10px;">${rec.reasons.map(r => `<div>· ${esc(r)}</div>`).join('')}</div>
+          <button type="button" class="glass-btn accent" data-quick-ent="${esc(rec.pick.name)}">就做这个</button>
+        </div>
+
+        <div class="detail-section">
+          <h4>其他休闲灵感</h4>
           <div style="display:flex;flex-wrap:wrap;gap:8px;">
             ${D.LEISURE_PICKS.map(p => `
               <button type="button" class="mini-chip-btn" data-quick-ent="${esc(p.name)}">${esc(p.name)} (${p.minutes}m)</button>
@@ -2065,6 +2144,39 @@
   }
 
   /* ---------- 图片缩略（拍衣橱照片，压到 240px 存 localStorage） ---------- */
+  /* ---------- 懒加载 SheetJS（仅 Excel 导入时按需拉取） ---------- */
+  function loadXlsx() {
+    return new Promise((resolve, reject) => {
+      if (window.XLSX) return resolve();
+      const s = document.createElement('script');
+      s.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+      s.onload = () => resolve();
+      s.onerror = () => reject(new Error('Excel 解析库加载失败，请检查网络'));
+      document.head.appendChild(s);
+    });
+  }
+
+  /* ---------- 课表文本 → 解析并导入（CSV/TXT 与 Excel 共用） ---------- */
+  function importCoursesFromText(text, sourceLabel) {
+    const r = D.parseCourseText(text);
+    const box = $('#course-import-result');
+    const ta = $('#course-import-text');
+    if (ta) ta.value = text;
+    if (r.drafts.length === 0) {
+      if (box) box.innerHTML = '❌ 一条都没读出来' + (r.errors.length ? '：<br/>' + r.errors.slice(0, 5).map(esc).join('<br/>') : '');
+      toast('没有识别出课程');
+      return;
+    }
+    const added = [];
+    for (const d of r.drafts) {
+      const dup = state.work.slots.some(s => s.name === d.name && s.weekday === d.weekday && s.startPeriod === d.startPeriod && s.endPeriod === d.endPeriod);
+      if (!dup) { state.work.slots.push({ id: 'c_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), ...d }); added.push(d); }
+    }
+    commit(); renderModalContent();
+    if (box) box.innerHTML = '✅ 已从' + sourceLabel + '导入 ' + added.length + ' 条课程';
+    toast(sourceLabel + '导入完成：' + added.length + ' 条');
+  }
+
   function fileToThumb(file, max = 240) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -2250,17 +2362,43 @@
         return;
       }
 
-      const mealVar = e.target.closest('[data-set-meal-variant]');
-      if (mealVar) {
-        state.meals.variant = Number(mealVar.dataset.setMealVariant);
+      const mealGoal = e.target.closest('[data-meal-goal]');
+      if (mealGoal) {
+        state.meals.prefs = state.meals.prefs || {};
+        state.meals.prefs.goal = mealGoal.dataset.mealGoal;
+        commit(); renderModalContent(); return;
+      }
+      const mealAllergy = e.target.closest('[data-meal-allergy]');
+      if (mealAllergy) {
+        state.meals.prefs = state.meals.prefs || {};
+        const a = mealAllergy.dataset.mealAllergy;
+        const list = state.meals.prefs.allergies || [];
+        state.meals.prefs.allergies = list.includes(a) ? list.filter(x => x !== a) : [...list, a];
+        commit(); renderModalContent(); return;
+      }
+      const mealFeel = e.target.closest('[data-meal-feel]');
+      if (mealFeel) {
+        state.meals.prefs = state.meals.prefs || {};
+        state.meals.prefs.feel = mealFeel.dataset.mealFeel;
+        commit(); renderModalContent(); return;
+      }
+      const mealSweet = e.target.closest('[data-meal-sweet]');
+      if (mealSweet) {
+        state.meals.prefs = state.meals.prefs || {};
+        state.meals.prefs.sweetTooth = !state.meals.prefs.sweetTooth;
         commit(); renderModalContent(); return;
       }
 
-      const fitVar = e.target.closest('[data-set-fitness-variant]');
-      if (fitVar) {
-        state.fitness.variant = Number(fitVar.dataset.setFitnessVariant);
-        commit(); renderModalContent(); return;
-      }
+      const fitGoal = e.target.closest('[data-fit-goal]');
+      if (fitGoal) { state.fitness.prefs = state.fitness.prefs || {}; state.fitness.prefs.goal = fitGoal.dataset.fitGoal; commit(); renderModalContent(); return; }
+      const fitFocus = e.target.closest('[data-fit-focus]');
+      if (fitFocus) { state.fitness.prefs = state.fitness.prefs || {}; state.fitness.prefs.focus = fitFocus.dataset.fitFocus; commit(); renderModalContent(); return; }
+      const fitEquip = e.target.closest('[data-fit-equipment]');
+      if (fitEquip) { state.fitness.prefs = state.fitness.prefs || {}; state.fitness.prefs.equipment = fitEquip.dataset.fitEquipment; commit(); renderModalContent(); return; }
+      const fitFeel = e.target.closest('[data-fit-feel]');
+      if (fitFeel) { state.fitness.prefs = state.fitness.prefs || {}; state.fitness.prefs.feel = fitFeel.dataset.fitFeel; commit(); renderModalContent(); return; }
+      const fitQuiet = e.target.closest('[data-fit-quiet]');
+      if (fitQuiet) { state.fitness.prefs = state.fitness.prefs || {}; state.fitness.prefs.quiet = !state.fitness.prefs.quiet; commit(); renderModalContent(); return; }
 
       const fitGroup = e.target.closest('[data-fitness-group]');
       if (fitGroup) {
@@ -2314,10 +2452,24 @@
         commit(); renderModalContent(); return;
       }
 
+      const wardrobeStyle = e.target.closest('[data-wardrobe-style]');
+      if (wardrobeStyle) {
+        state.wardrobe.prefs = state.wardrobe.prefs || {};
+        state.wardrobe.prefs.style = wardrobeStyle.dataset.wardrobeStyle;
+        commit(); renderModalContent(); return;
+      }
+
       const quickEnt = e.target.closest('[data-quick-ent]');
       if (quickEnt) {
         state.entertainment.logs[today] = { activity: quickEnt.dataset.quickEnt, note: '轻松愉快' };
         commit(); renderModalContent(); toast('已记录今日休闲活动'); return;
+      }
+
+      const entMood = e.target.closest('[data-ent-mood]');
+      if (entMood) {
+        state.entertainment.prefs = state.entertainment.prefs || {};
+        state.entertainment.prefs.mood = entMood.dataset.entMood;
+        commit(); renderModalContent(); return;
       }
 
       // 自定义模块打卡与删除
@@ -2560,7 +2712,7 @@
         }
         if (act === 'finish-fitness') {
           if (fitnessTimer.interval) { clearInterval(fitnessTimer.interval); fitnessTimer.interval = null; fitnessTimer.running = false; }
-          const plan = D.FITNESS_VARIANTS[(state.fitness.variant || 0) % D.FITNESS_VARIANTS.length];
+          const plan = D.buildFitnessRecommendation(state.fitness.prefs || {}).plan;
           const mins = Math.max(1, Math.round(fitnessTimer.seconds / 60) || plan.minutes);
           state.fitness.logs[today] = { done: true, minutes: mins, calories: plan.calories, intensity: plan.intensity };
           fitnessTimer.seconds = 0;
@@ -2696,6 +2848,7 @@
           id: 'w_' + Date.now(),
           name: String(fd.get('name')).trim(),
           category: String(fd.get('category') || 'top'),
+          style: String(fd.get('style') || '') || null,
           color: String(fd.get('color') || '百搭'),
           colorHex: '#D8DDE6',
           warmth: Number(fd.get('warmth') || 3),
@@ -2773,28 +2926,61 @@
       const t = e.target;
       if (!t || !t.id) return;
 
+      if (t.id === 'meal-people') {
+        state.meals.prefs = state.meals.prefs || {};
+        state.meals.prefs.people = Math.max(1, Math.min(10, Number(t.value) || 1));
+        commit(); renderModalContent(); return;
+      }
+      if (t.id === 'meal-minutes') {
+        state.meals.prefs = state.meals.prefs || {};
+        state.meals.prefs.minutes = Math.max(5, Math.min(120, Number(t.value) || 30));
+        commit(); renderModalContent(); return;
+      }
+      if (t.id === 'meal-ingredients') {
+        state.meals.prefs = state.meals.prefs || {};
+        state.meals.prefs.ingredients = t.value;
+        commit(); renderModalContent(); return;
+      }
+      if (t.id === 'fit-minutes') {
+        state.fitness.prefs = state.fitness.prefs || {};
+        state.fitness.prefs.minutes = Math.max(5, Math.min(120, Number(t.value) || 15));
+        commit(); renderModalContent(); return;
+      }
+      if (t.id === 'fit-level') {
+        state.fitness.prefs = state.fitness.prefs || {};
+        state.fitness.prefs.level = t.value;
+        commit(); renderModalContent(); return;
+      }
+      if (t.id === 'ent-minutes') {
+        state.entertainment.prefs = state.entertainment.prefs || {};
+        state.entertainment.prefs.minutes = Math.max(5, Math.min(240, Number(t.value) || 30));
+        commit(); renderModalContent(); return;
+      }
+
       if (t.id === 'course-file-input') {
         const file = t.files?.[0];
         t.value = '';
         if (!file) return;
         const text = await file.text();
-        const r = D.parseCourseText(text);
-        const box = $('#course-import-result');
-        const ta = $('#course-import-text');
-        if (ta) ta.value = text;
-        if (r.drafts.length === 0) {
-          if (box) box.innerHTML = '❌ 一条都没读出来' + (r.errors.length ? '：<br/>' + r.errors.slice(0, 5).map(esc).join('<br/>') : '');
-          toast('没有识别出课程');
-          return;
+        importCoursesFromText(text, '文件');
+        return;
+      }
+
+      if (t.id === 'course-excel-input') {
+        const file = t.files?.[0];
+        t.value = '';
+        if (!file) return;
+        toast('正在解析 Excel…');
+        try {
+          await loadXlsx();
+          const buf = await file.arrayBuffer();
+          const wb = window.XLSX.read(buf, { type: 'array' });
+          const ws = wb.Sheets[wb.SheetNames[0]];
+          const csv = window.XLSX.utils.sheet_to_csv(ws);
+          importCoursesFromText(csv, 'Excel');
+        } catch (err) {
+          toast('Excel 导入失败：' + (err.message || '文件无法解析'));
         }
-        const added = [];
-        for (const d of r.drafts) {
-          const dup = state.work.slots.some(s => s.name === d.name && s.weekday === d.weekday && s.startPeriod === d.startPeriod && s.endPeriod === d.endPeriod);
-          if (!dup) { state.work.slots.push({ id: 'c_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), ...d }); added.push(d); }
-        }
-        commit(); renderModalContent();
-        if (box) box.innerHTML = '✅ 已从文件导入 ' + added.length + ' 条课程';
-        toast('文件导入完成：' + added.length + ' 条');
         return;
       }
 

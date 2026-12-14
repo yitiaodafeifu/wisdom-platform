@@ -303,12 +303,30 @@
       ],
       meals: {
         variant: 0,
+        prefs: {
+          goal: 'maintain', // maintain | fatLoss | muscle | shape
+          allergies: [],
+          people: 1,
+          ingredients: '',
+          minutes: 30,
+          feel: 'normal', // normal | period | tired | cold
+          sweetTooth: false,
+        },
         logs: {
           [today]: { breakfast: true, lunch: true, dinner: false, note: '午餐少盐' },
         },
       },
       fitness: {
         variant: 0,
+        prefs: {
+          goal: 'shape', // fatLoss | muscle | shape
+          level: 'beginner', // beginner | trained
+          minutes: 15,
+          focus: 'full', // full | chest | back | legs | arms | recovery
+          equipment: 'none',
+          quiet: false,
+          feel: 'normal', // normal | tired | sore
+        },
         logs: {
           [today]: { done: false, minutes: null, calories: null, intensity: null },
           [addDaysKey(-1)]: { done: true, minutes: 25, calories: 185, intensity: '中等' },
@@ -330,6 +348,7 @@
         lastStartDate: addDaysKey(-10),
       },
       entertainment: {
+        prefs: { mood: 'relax', minutes: 30 },
         logs: {},
       },
       work: {
@@ -344,6 +363,7 @@
       },
       wardrobe: {
         variant: 0,
+        prefs: { style: 'casual' }, // casual | commute | formal
         items: [
           { id: 'w1', name: '米白针织薄开衫', category: 'outer', color: '米白', colorHex: '#F3EFE6', warmth: 3, wearCount: 4 },
           { id: 'w2', name: '雾霾蓝纯棉长袖 T', category: 'top', color: '蓝', colorHex: '#7A99B8', warmth: 2, wearCount: 6 },
@@ -436,6 +456,169 @@
     return { clothing, umbrella, sun, headline };
   }
 
+  /* ---------- 吃饭偏好与推荐 ---------- */
+  const MEAL_GOALS = [
+    { key: 'maintain', label: '维持均衡' },
+    { key: 'fatLoss', label: '减脂' },
+    { key: 'muscle', label: '增肌' },
+    { key: 'shape', label: '塑形' },
+  ];
+  const ALLERGEN_OPTIONS = ['乳糖', '麸质', '鸡蛋', '大豆', '海鲜', '花生', '坚果'];
+  const MEAL_FEELS = [
+    { key: 'normal', label: '正常' },
+    { key: 'period', label: '生理期' },
+    { key: 'tired', label: '疲惫' },
+    { key: 'cold', label: '感冒' },
+  ];
+
+  function buildMealRecommendation(prefs) {
+    const p = prefs || {};
+    let idx = 0;
+    const reasons = [];
+    const goal = p.goal || 'maintain';
+    if (goal === 'fatLoss') { idx = 1; reasons.push('目标减脂 → 低油少盐、高纤维方案'); }
+    else if (goal === 'muscle') { idx = 2; reasons.push('目标增肌 → 高蛋白训练餐'); }
+    else if (goal === 'shape') { idx = 0; reasons.push('目标塑形 → 均衡营养'); }
+    else { reasons.push('维持期 → 均衡营养即可'); }
+
+    const feel = p.feel || 'normal';
+    if (feel === 'period') { idx = 3; reasons.push('生理期 → 换温和好消化的暖胃餐'); }
+    else if (feel === 'cold') { idx = 3; reasons.push('感冒中 → 选暖胃舒缓、易消化'); }
+    else if (feel === 'tired') { reasons.push('今天疲惫 → 优先快手省时做法'); }
+
+    const minutes = p.minutes || 30;
+    if (minutes <= 20) reasons.push('每餐只有 ' + minutes + ' 分钟 → 优先快手菜');
+
+    const people = p.people || 1;
+    if (people > 1) reasons.push('按 ' + people + ' 人份量准备');
+
+    const ings = String(p.ingredients || '').split(/[,，、;；\s]+/).filter(Boolean);
+    if (ings.length) reasons.push('现有食材：' + ings.join('、') + ' → 优先消耗');
+
+    const allergies = p.allergies || [];
+    if (allergies.length) reasons.push('已标记忌口：' + allergies.join('、') + '（请核对菜品配料）');
+
+    if (p.sweetTooth) reasons.push('偏好甜口 → 可加一份水果或酸奶');
+
+    const plan = MEAL_PLANS[idx % MEAL_PLANS.length];
+    return { idx: idx % MEAL_PLANS.length, plan, reasons, people, minutes, allergies };
+  }
+
+  /* ---------- 健身偏好与推荐 ---------- */
+  const FITNESS_GOALS = [
+    { key: 'fatLoss', label: '减脂' },
+    { key: 'muscle', label: '增肌' },
+    { key: 'shape', label: '塑形' },
+  ];
+  const FITNESS_LEVELS = [
+    { key: 'beginner', label: '新手' },
+    { key: 'trained', label: '有基础' },
+  ];
+  const FITNESS_FEELS = [
+    { key: 'normal', label: '正常' },
+    { key: 'tired', label: '疲惫' },
+    { key: 'sore', label: '酸痛' },
+  ];
+  const FITNESS_EQUIPMENTS = [
+    { key: 'none', label: '无器械' },
+    { key: 'chair', label: '椅子' },
+    { key: 'wall', label: '墙' },
+    { key: 'band', label: '弹力带' },
+    { key: 'dumbbell', label: '哑铃' },
+  ];
+  const FITNESS_FOCUSES = [
+    { key: 'full', label: '全身' },
+    { key: 'chest', label: '胸' },
+    { key: 'back', label: '背' },
+    { key: 'legs', label: '腿臀' },
+    { key: 'arms', label: '肩臂' },
+    { key: 'recovery', label: '恢复' },
+  ];
+  const FOCUS_GROUPS = {
+    full: null,
+    chest: ['胸', '臂'],
+    back: ['背', '臂'],
+    legs: ['腿', '臀'],
+    arms: ['肩', '臂'],
+    recovery: ['恢复'],
+  };
+  const NOISY_EXERCISES = { jumping_jack: true, mountain_climber: true };
+
+  function buildFitnessRecommendation(prefs) {
+    const p = prefs || {};
+    const reasons = [];
+    const goal = p.goal || 'shape';
+    const level = p.level || 'beginner';
+    const minutes = p.minutes || 15;
+    const focus = p.focus || 'full';
+    const equipment = p.equipment || 'none';
+    const quiet = !!p.quiet;
+    const feel = p.feel || 'normal';
+
+    let variant = 0;
+    if (goal === 'fatLoss') { variant = 2; reasons.push('目标减脂 → 燃脂循环'); }
+    else if (goal === 'muscle') { variant = 1; reasons.push('目标增肌 → 核心与肩背塑形'); }
+    else if (goal === 'shape') { variant = 0; reasons.push('目标塑形 → 全身激活'); }
+
+    if (feel === 'tired') { variant = 3; reasons.push('今天疲惫 → 换轻柔舒缓恢复'); }
+    else if (feel === 'sore') { reasons.push('身体酸痛 → 避开同部位，偏恢复'); }
+
+    if (minutes < 15) { variant = 0; reasons.push('时间短（' + minutes + ' 分钟）→ 全身激活优先'); }
+    else if (minutes >= 30) { variant = 2; reasons.push('时间充裕 → 可选燃脂循环'); }
+
+    const groups = FOCUS_GROUPS[focus] || null;
+    let pool = FITNESS_LIBRARY.filter(ex => {
+      if (groups && !groups.includes(ex.group)) return false;
+      if (quiet && NOISY_EXERCISES[ex.id]) return false;
+      return true;
+    });
+    if (pool.length < 3) pool = FITNESS_LIBRARY.filter(ex => !(quiet && NOISY_EXERCISES[ex.id]));
+
+    const count = Math.max(3, Math.min(8, Math.round(minutes / 3)));
+    const exercises = pool.slice(0, count);
+
+    if (equipment !== 'none') reasons.push('有器械可用（' + equipment + '）');
+    if (quiet) reasons.push('低噪音模式 → 已避开跳跃类动作');
+    if (level === 'beginner') reasons.push('新手友好 → 优先低门槛动作');
+
+    const plan = FITNESS_VARIANTS[variant % FITNESS_VARIANTS.length];
+    return { variant: variant % FITNESS_VARIANTS.length, plan, exercises, reasons, minutes };
+  }
+
+  /* ---------- 娱乐偏好与推荐 ---------- */
+  const LEISURE_MOODS = [
+    { key: 'relax', label: '想放松' },
+    { key: 'charge', label: '想充电' },
+    { key: 'bored', label: '无聊打发' },
+    { key: 'anxious', label: '焦虑想静下来' },
+  ];
+
+  function buildLeisureRecommendation(prefs) {
+    const p = prefs || {};
+    const mood = p.mood || 'relax';
+    const minutes = p.minutes || 30;
+    const reasons = [];
+    const scored = LEISURE_PICKS.map(pick => {
+      let score = 0;
+      const m = pick.mood || '';
+      if (mood === 'relax' && (m.includes('安静') || m.includes('放空'))) score += 3;
+      else if (mood === 'charge' && (m.includes('充电') || m.includes('播客'))) score += 3;
+      else if (mood === 'bored' && m.includes('轻成就感')) score += 3;
+      else if (mood === 'anxious' && (m.includes('放空') || m.includes('助眠'))) score += 3;
+      else score += 1;
+      if (pick.minutes <= minutes) score += 2;
+      else if (pick.minutes <= minutes + 10) score += 1;
+      return { ...pick, score };
+    });
+    scored.sort((a, b) => b.score - a.score);
+    const pick = scored[0];
+    const moodLabel = (LEISURE_MOODS.find(m => m.key === mood) || {}).label || '放松';
+    reasons.push('按「' + moodLabel + '」+ 可用 ' + minutes + ' 分钟 → 推荐 ' + pick.name);
+    if (pick.minutes > minutes) reasons.push('推荐项目需 ' + pick.minutes + ' 分钟，可缩短进行');
+    reasons.push('预期感受：' + (pick.mood || ''));
+    return { pick, reasons };
+  }
+
   function buildTaskBrief(tasks) {
     const pending = tasks.filter(t => !t.done);
     const sorted = [...pending].sort((a, b) => {
@@ -509,9 +692,18 @@
     return { hasData: true, cycleDay, daysUntilNext, phaseLabel, headline, actions };
   }
 
+  const STYLE_OPTIONS = [
+    { key: 'casual', label: '休闲' },
+    { key: 'commute', label: '通勤' },
+    { key: 'formal', label: '正式' },
+  ];
+
   function buildWardrobePlan(state) {
     const items = state.wardrobe.items || [];
     const w = state.weather;
+    const prefs = state.wardrobe.prefs || { style: 'casual' };
+    const style = prefs.style || 'casual';
+    const styleLabel = style === 'commute' ? '通勤' : style === 'formal' ? '正式' : '休闲';
     const feelsLike = (w.temperature || 20) - ((w.windDay || 0) >= 20 ? 3 : 1);
     const rainy = (w.condition || '').includes('雨') || (w.precip || 0) >= 40;
     const needOuter = feelsLike < 23;
@@ -520,7 +712,10 @@
     const pickByCat = (cat, offset = 0) => {
       const list = items.filter(i => i.category === cat);
       if (!list.length) return null;
-      const sorted = [...list].sort((a, b) => Math.abs(a.warmth - targetWarmth) - Math.abs(b.warmth - targetWarmth));
+      // 优先选带「风格」标签且匹配的单品，没有则退回全部
+      const styled = list.filter(i => i.style === style);
+      const base = styled.length ? styled : list;
+      const sorted = [...base].sort((a, b) => Math.abs(a.warmth - targetWarmth) - Math.abs(b.warmth - targetWarmth));
       return sorted[offset % sorted.length];
     };
 
@@ -535,10 +730,8 @@
     if (bottom) pieces.push(bottom);
     if (shoes) pieces.push(shoes);
 
-    const reason = feelsLike < 23
-      ? `体感约 ${feelsLike}°C${rainy ? ' · 有雨' : ''}，适合「内搭 + 轻外搭」方便室内外穿脱`
-      : `体感温暖（${feelsLike}°C），透气单穿最舒适`;
-    return { feelsLike, rainy, pieces, reason };
+    const reason = `按「${styleLabel}」风格 · 体感约 ${feelsLike}°C${rainy ? ' · 有雨' : ''}` + (feelsLike < 23 ? '，适合「内搭 + 轻外搭」方便穿脱' : '，透气单穿最舒适');
+    return { feelsLike, rainy, pieces, reason, style, styleLabel };
   }
 
   function buildWorkPlan(workState) {
@@ -777,7 +970,7 @@
     const tb = buildTaskBrief(state.tasks);
     lines.push(`待办：${tb.pending.length} 件未完成` + (tb.mustDo.length ? `（首要：${tb.mustDo.map(t => t.title).join('、')}）` : ''));
     const fit = state.fitness.logs[today];
-    lines.push(fit?.done ? `健身：今日已完成 ${fit.minutes || 20} 分钟` : `健身：今日未完成，推荐「${FITNESS_VARIANTS[(state.fitness.variant || 0) % FITNESS_VARIANTS.length].name}」`);
+    lines.push(fit?.done ? `健身：今日已完成 ${fit.minutes || 20} 分钟` : `健身：今日未完成，推荐「${buildFitnessRecommendation(state.fitness && state.fitness.prefs || {}).plan.name}」`);
     const ml = state.meals.logs[today] || {};
     lines.push(`三餐打卡：早${ml.breakfast ? '✓' : '○'} 午${ml.lunch ? '✓' : '○'} 晚${ml.dinner ? '✓' : '○'}`);
     const medLeft = state.medicines.filter(m => !m.takenDates?.[today]).length;
@@ -862,7 +1055,7 @@
     }
 
     if (q.includes('吃什么') || q.includes('晚饭') || q.includes('午饭') || q.includes('早饭')) {
-      const plan = MEAL_PLANS[(state.meals.variant || 0) % MEAL_PLANS.length];
+      const plan = buildMealRecommendation(state.meals && state.meals.prefs || {}).plan;
       return {
         badge: '你的数据',
         text: `今天推荐「${plan.name}」（约 ${plan.totalCalories} 千卡）：\n• 早餐：${plan.breakfast.dish}\n• 午餐：${plan.lunch.dish}\n• 晚餐：${plan.dinner.dish}`,
@@ -1508,10 +1701,23 @@
     createDemoState,
     createEmptyState,
     buildWeatherAdvice,
+    buildMealRecommendation,
+    MEAL_GOALS,
+    ALLERGEN_OPTIONS,
+    MEAL_FEELS,
+    buildFitnessRecommendation,
+    FITNESS_GOALS,
+    FITNESS_LEVELS,
+    FITNESS_FEELS,
+    FITNESS_EQUIPMENTS,
+    FITNESS_FOCUSES,
+    buildLeisureRecommendation,
+    LEISURE_MOODS,
     buildTaskBrief,
     buildSleepPlan,
     buildPeriodPlan,
     buildWardrobePlan,
+    STYLE_OPTIONS,
     buildWorkPlan,
     buildTodayTimeline,
     computeDailyPulse,
