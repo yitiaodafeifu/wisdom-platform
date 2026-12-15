@@ -3028,3 +3028,46 @@ body[data-theme="galaxy"] {
   --modal-bg: rgba(24, 18, 44, 0.94);
   --input-bg: rgba(255, 255, 255, 0.08);
 }
+
+/* ---------- 职业选择卡片 & 检索摘要 ---------- */
+.occupation-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 560px) {
+  .occupation-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.occupation-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--glass-inner);
+  border: 1px solid var(--glass-hairline);
+  transition: all 0.18s ease;
+}
+
+.occupation-card:hover {
+  background: var(--glass-inner-hover);
+  transform: translateY(-1px);
+}
+
+.occupation-card.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.lookup-summary {
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--glass-inner);
+  border: 1px solid var(--glass-hairline);
+}

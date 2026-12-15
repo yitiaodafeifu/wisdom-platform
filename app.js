@@ -460,13 +460,14 @@
       .map(id => D.MODULE_REGISTRY.find(m => m.id === id))
       .filter(Boolean)
       .filter(m => state.homeFilter === 'all' || m.group === state.homeFilter);
+    const foldedCount = D.MODULE_REGISTRY.filter(m => !state.enabledModules[m.id]).length;
 
     el.innerHTML = `
       <div class="hero-grid">
         <div class="hero-left stagger-item" style="--i:0;">
           <div class="hero-greeting-row">
             <button type="button" class="hero-greeting-btn" data-action="edit-name" title="点击修改称呼">
-              <span>${greetingText(now.getHours())}，${esc(state.userName)}</span>
+              <span>${esc(D.buildOccupationGreeting(state))}</span>
               <svg style="width:13px;height:13px;opacity:.6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
             </button>
             <button type="button" class="hero-weather-chip" data-open-modal="weather">
@@ -579,7 +580,7 @@
       <div class="today-toolbar">
         <div class="section-heading">
           <span>今日卡片仪表盘</span>
-          <span class="count-pill">${modules.length + state.customModules.length} 张</span>
+          <span class="count-pill">${modules.length + visibleCustomModules().length} 张</span>
         </div>
         <div class="toolbar-pills">
           <button type="button" class="filter-pill ${state.homeFilter === 'all' ? 'active' : ''}" data-filter="all">全部</button>
@@ -591,8 +592,9 @@
 
       <div class="bento-grid">
         ${modules.map((m, idx) => renderModuleCard(m, idx)).join('')}
-        ${state.homeFilter === 'all' ? state.customModules.map((cm, i) => renderCustomModuleCard(cm, modules.length + i)).join('') : ''}
+        ${state.homeFilter === 'all' ? visibleCustomModules().map((cm, i) => renderCustomModuleCard(cm, modules.length + i)).join('') : ''}
       </div>
+      ${foldedCount > 0 ? `<div style="text-align:center;margin-top:12px;"><button type="button" class="mini-chip-btn" data-action="go-modules">还有 ${foldedCount} 个模块已折叠 · 去「模块」页开启 ›</button></div>` : ''}
     `;
   }
 
@@ -1024,6 +1026,30 @@
 
     if (m.id === 'work') {
       const wp = D.buildWorkPlan(state.work);
+      const noWorkData = !(state.work.slots && state.work.slots.length) && wp.todaySlots.length === 0;
+      const occId = state.occupationId || 'office';
+      if (noWorkData) {
+        const emptyTitle = occId === 'student' ? '今天暂无课表 · 点此导入课表' : '今天暂无课表 · 点此粘贴课表';
+        const emptyTip = occId === 'teacher'
+          ? '日常上课准备：提前备好教案与课件，课前 10 分钟到教室检查设备；课间喝温水护嗓、做踝泵伸展缓解久站。'
+          : occId === 'student'
+            ? '今日自习建议：先复习今天课程 20 分钟，再完成 1 个 25 分钟专注块；记得整理作业/考试截止日期。'
+            : '在下方「粘贴课表文本一键导入」粘贴教务系统课表，导入后自动生成周网格与每日提醒。';
+        return `
+          <article class="glass-card interactive module-card ${m.span} stagger-item" style="${delayStyle}" data-open-modal="work">
+            <div class="card-header">
+              ${iconChipHtml(m.icon, m.color)}
+              <div class="card-title-group">
+                <div class="card-title">课表</div>
+                <div class="card-subtitle">${occId === 'teacher' ? '上课提醒 · 课表未导入' : occId === 'student' ? '课表 · 尚未导入' : '课表 · 尚未导入'}</div>
+              </div>
+              ${reorderHtml}
+            </div>
+            <div style="font-size:14.5px;font-weight:700;line-height:1.45;">${esc(emptyTitle)}</div>
+            <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.6;margin-top:5px;">${esc(emptyTip)}</div>
+          </article>
+        `;
+      }
       return `
         <article class="glass-card interactive module-card ${m.span} stagger-item" style="${delayStyle}" data-open-modal="work">
           <div class="card-header">
@@ -1149,6 +1175,43 @@
     return cm.plan;
   }
 
+  /* ---------- 职业自适应：可见自定义模块 / 切换职业 ---------- */
+  function visibleCustomModules() {
+    const occ = state.occupationId || 'office';
+    return (state.customModules || []).filter(cm => !cm.occupationId || cm.occupationId === occ);
+  }
+
+  function applyOccupation(id) {
+    const preset = D.getOccupationPreset(id);
+    state.occupationId = preset.id;
+    state.occupationChosen = true;
+    const regIds = D.MODULE_REGISTRY.map(m => m.id);
+    const order = [];
+    (preset.moduleOrder || []).forEach(x => { if (regIds.includes(x) && !order.includes(x)) order.push(x); });
+    regIds.forEach(x => { if (!order.includes(x)) order.push(x); });
+    state.moduleOrder = order;
+    state.enabledModules = state.enabledModules || {};
+    const enabled = preset.defaultEnabled || [];
+    regIds.forEach(x => { state.enabledModules[x] = enabled.includes(x); });
+    // 预置职业自定义模块（CustomModulePlan），已有则保留记录
+    D.buildOccupationPresetModules(preset.id).forEach(pm => {
+      const exists = (state.customModules || []).some(c => c.presetId === pm.presetId && c.occupationId === preset.id);
+      if (!exists) {
+        state.customModules = state.customModules || [];
+        state.customModules.push(pm);
+      }
+    });
+    // 待办为空时给职业默认模板
+    if ((!Array.isArray(state.tasks) || state.tasks.length === 0) && Array.isArray(preset.tasksTemplate)) {
+      const baseTs = Date.now();
+      state.tasks = state.tasks || [];
+      preset.tasksTemplate.forEach((t, i) => {
+        state.tasks.push({ id: 't_occ_' + baseTs + '_' + i, title: t.title, category: 'work', priority: t.priority || 2, done: false, dueAt: null });
+      });
+    }
+    D.saveState(state);
+  }
+
   /* 自定义模块统一统计：今日完成度 + 近 7 天记录 */
   function customModuleStats(cm, plan, today) {
     const tasks = Array.isArray(plan.tasks) ? plan.tasks : [];
@@ -1228,6 +1291,43 @@ JSON 格式：
     } catch (err) {
       // 失败必须保留本地生成的方案
       toast('AI 增强失败，已保留本地生成的方案');
+    }
+  }
+
+  /* 检索类模块：可选的 AI 摘要（用户点击才调用一次，结果缓存并标注时间/核验提示；失败保留本地） */
+  async function generateLookupSummaryWithAI(cm) {
+    const cfg = state.aiConfig || {};
+    if (!cfg.apiKey) { toast('未配置 API Key，可继续使用本地关键词与官方检索入口'); return; }
+    const plan = ensureCustomPlan(cm);
+    if (!plan.lookup) return;
+    const inp = document.getElementById('custom-lookup-keyword');
+    const kw = ((inp && inp.value) || cm.lookupKeyword || '').trim();
+    if (!kw) { toast('先输入检索关键词再生成摘要'); return; }
+    toast('正在生成今日摘要…');
+    try {
+      const endpoint = String(cfg.baseUrl || 'https://api.deepseek.com/v1').replace(/\/+$/, '') + '/chat/completions';
+      const prompt = `模块：${cm.name}；用户检索关键词：${kw}。请基于你的已有知识生成一份简明的「今日检索/阅读摘要」：列出 3~5 个可检索的方向或关键词组合、各自的阅读/检索建议与注意事项。严禁编造具体论文标题、作者、法条编号或现行条文；不确定的内容明确标注「待核验」。只返回纯文本，不要 markdown 代码块。`;
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.apiKey },
+        body: JSON.stringify({ model: cfg.model || 'deepseek-chat', messages: [{ role: 'user', content: prompt }], temperature: 0.4 }),
+      });
+      if (!res.ok) throw new Error('接口失败');
+      const json = await res.json();
+      const text = ((json.choices && json.choices[0] && json.choices[0].message && json.choices[0].message.content) || '').trim();
+      if (!text) throw new Error('空响应');
+      const now = new Date();
+      const at = `${D.todayKey()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      cm.lookupKeyword = kw;
+      if (!Array.isArray(cm.lookupKeywords)) cm.lookupKeywords = [];
+      if (!cm.lookupKeywords.some(x => (typeof x === 'string' ? x : x.text) === kw)) cm.lookupKeywords.unshift({ text: kw, at });
+      cm.lookupSummary = { text, engine: cfg.model || 'DeepSeek', at, keyword: kw };
+      D.saveState(state);
+      if (activeModal && activeModal.startsWith('custom:')) renderModalContent();
+      renderAll();
+      toast('已更新今日摘要（请以官方来源核验）');
+    } catch (err) {
+      toast('生成摘要失败，已保留本地关键词与官方检索入口');
     }
   }
 
@@ -1419,9 +1519,9 @@ JSON 格式：
         <button type="button" class="mini-chip-btn primary" data-action="new-custom-module">+ 新建自定义模块</button>
       </div>
       <div class="glass-card setting-list stagger-item" style="--i:1;">
-        ${state.customModules.length === 0
+        ${visibleCustomModules().length === 0
           ? '<div class="setting-row"><div class="setting-sub">还没有自定义模块，点右上角「+ 新建」可追踪喝水、背单词、冥想等任何习惯。</div></div>'
-          : state.customModules.map(cm => {
+          : visibleCustomModules().map(cm => {
               const today = D.todayKey();
               const done = !!(cm.checkIns && cm.checkIns[today]);
               const last14 = Array.from({ length: 14 }, (_, k) => D.addDaysKey(k - 13));
@@ -1452,6 +1552,25 @@ JSON 格式：
       <div class="page-title-block">
         <h1>我的</h1>
         <p>数据只存在这台设备的浏览器本地。想换设备或防丢，随时导出一份加密备份带走。</p>
+      </div>
+
+      <div class="section-heading" style="margin-bottom:10px;">职业与默认模块</div>
+      <div class="glass-card setting-list stagger-item" style="--i:0;margin-bottom:18px;">
+        <div class="setting-row" style="align-items:flex-start;">
+          ${iconChipHtml(D.getOccupationPreset(state.occupationId).icon, D.getOccupationPreset(state.occupationId).color)}
+          <div class="setting-text" style="flex:1;">
+            <div class="setting-title">当前职业 · ${esc(D.getOccupationPreset(state.occupationId).name)}</div>
+            <div class="setting-sub">切换后首页模块顺序与默认卡片立即更新，可随时更改，历史记录都会保留</div>
+            <div class="occupation-grid" style="margin-top:10px;">
+              ${D.OCCUPATION_PRESETS.map(o => `
+                <button type="button" class="occupation-card ${(state.occupationId || 'office') === o.id ? 'active' : ''}" data-set-occupation="${o.id}">
+                  ${iconChipHtml(o.icon, o.color)}
+                  <div><div style="font-weight:750;font-size:13px;">${esc(o.name)}</div><div style="font-size:11px;color:var(--text-secondary);margin-top:2px;line-height:1.45;">${esc(o.desc)}</div></div>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        </div>
       </div>
 
       <div class="section-heading" style="margin-bottom:10px;">偏好与助手</div>
@@ -2411,6 +2530,14 @@ JSON 格式：
 
       titleWrap.innerHTML = `${iconChipHtml('school', '#60798C')}<div><div style="font-size:16px;font-weight:750;">课表管理</div><div style="font-size:12px;color:var(--text-secondary);">第 ${wk.weekNumber} 周 · 本周 ${weekSlots.length} 门课</div></div>`;
       body.innerHTML = `
+        ${(wk.slots || []).length === 0 ? `
+          <div class="detail-section">
+            <div class="custom-safety">还没有课表数据：把教务系统课表信息粘贴到下方「粘贴课表文本一键导入」，导入后会生成周网格和每日上课提醒。
+            ${(state.occupationId || 'office') === 'teacher' ? ' 老师日常准备：提前备好教案/课件，课前 10 分钟检查教室设备；课间喝温水、做踝泵伸展缓解久站。' : ''}
+            ${(state.occupationId || 'office') === 'student' ? ' 学生今日自习建议：复习今天课程 20 分钟 + 1 个 25 分钟专注块，整理作业和考试截止日期。' : ''}
+            </div>
+          </div>
+        ` : ''}
         <div class="detail-section">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
             <h4 style="margin:0;">周课表网格</h4>
@@ -2834,6 +2961,34 @@ JSON 格式：
         </div>
       `;
 
+      // 检索类模块（论文查找 / 法规检索 / 领域动态）：关键词 + 官方入口 + 免责/核验提示
+      const lookup = plan.lookup;
+      const lookupKeywordVal = cm.lookupKeyword || '';
+      const lookupSaved = Array.isArray(cm.lookupKeywords) ? cm.lookupKeywords : [];
+      const lookupSummary = cm.lookupSummary || null;
+      const lookupHtml = lookup ? `
+        <div class="detail-section">
+          <h4>${esc(lookup.title || '检索入口')}</h4>
+          <div style="font-size:12px;color:var(--text-secondary);line-height:1.65;">${esc(lookup.disclaimer || '')}</div>
+          <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;">
+            <input class="glass-input" id="custom-lookup-keyword" style="flex:1;min-width:160px;" value="${esc(lookupKeywordVal)}" placeholder="${esc(lookup.placeholder || '输入检索关键词…')}" />
+            <button type="button" class="glass-btn accent" data-action="custom-lookup-save" data-cmid="${cm.id}">保存关键词</button>
+          </div>
+          <div class="pill-row" style="margin-top:8px;">
+            ${(lookup.entries || []).map((e, i) => `<button type="button" class="mini-chip-btn" data-action="custom-lookup-open" data-cmid="${cm.id}" data-entry-index="${i}">${esc(e.name)} ↗</button>`).join('')}
+            <button type="button" class="mini-chip-btn" data-action="custom-lookup-copy" data-cmid="${cm.id}">复制关键词</button>
+            ${aiReady ? `<button type="button" class="mini-chip-btn" data-action="custom-lookup-ai" data-cmid="${cm.id}">✨ 更新今日摘要</button>` : ''}
+          </div>
+          <div style="font-size:11.5px;color:var(--text-tertiary);margin-top:6px;line-height:1.6;">本地只保存关键词、检索入口与笔记，不编造实时内容；请通过官方入口检索并核对原文。${aiReady ? ' 配置了 DeepSeek 时可点击「更新今日摘要」，结果会标注生成时间并缓存。' : ''}</div>
+          ${lookupSaved.length ? `<div style="font-size:12px;margin-top:8px;line-height:1.8;">已保存关键词：${lookupSaved.map(x => `<span class="soft-tag" style="margin-right:4px;">${esc(typeof x === 'string' ? x : x.text)}</span>`).join('')}</div>` : ''}
+          ${lookupSummary ? `<div class="lookup-summary" style="margin-top:10px;">
+            <div style="font-size:12px;font-weight:700;margin-bottom:4px;">今日摘要（${esc(lookupSummary.engine || 'AI')} · 生成于 ${esc(lookupSummary.at || '')}${lookupSummary.keyword ? ' · 关键词「' + esc(lookupSummary.keyword) + '」' : ''}）</div>
+            <div style="font-size:12.5px;color:var(--text-secondary);white-space:pre-wrap;line-height:1.7;">${esc(lookupSummary.text || '')}</div>
+            <div style="font-size:11.5px;color:var(--text-tertiary);margin-top:6px;">以上内容由模型基于关键词生成，需以官方来源/论文原文/现行法规核验，不构成正式专业意见。</div>
+          </div>` : ''}
+        </div>
+      ` : '';
+
       // 场景规划型：顶部补充信息表单（2~4 个关键槽位）
       let slotFormHtml = '';
       if (isScene) {
@@ -2923,7 +3078,7 @@ JSON 格式：
       ` : '';
 
       if (isScene && !sceneGenerated) {
-        body.innerHTML = `${goalHtml}${slotFormHtml}
+        body.innerHTML = `${goalHtml}${lookupHtml}${slotFormHtml}
           <div class="detail-section">
             <div style="font-size:14px;font-weight:750;margin-bottom:6px;">${esc(plan.conclusion || plan.cardConclusion || '先补充关键信息，马上生成专属方案')}</div>
             <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.65;">${esc(plan.cardReason || '')}</div>
@@ -2935,18 +3090,39 @@ JSON 格式：
 
       if (isScene && sceneGenerated) {
         const detailBlocks = details.map(sec => `<div class="detail-section"><h4>${esc(sec.heading || '')}</h4><ul class="custom-detail-ul">${(sec.items || []).map(it => `<li>${esc(it)}</li>`).join('')}</ul></div>`).join('');
-        body.innerHTML = `${goalHtml}${slotFormHtml}${tasksHtml}${safetyHtml}${detailBlocks}${actionsHtml}${statsHtml}${libHtml}`;
+        body.innerHTML = `${goalHtml}${lookupHtml}${slotFormHtml}${tasksHtml}${safetyHtml}${detailBlocks}${actionsHtml}${statsHtml}${libHtml}`;
         return;
       }
 
       // 日常习惯型
-      body.innerHTML = `${goalHtml}${tasksHtml}${safetyHtml}
+      body.innerHTML = `${goalHtml}${lookupHtml}${tasksHtml}${safetyHtml}
         <details class="detail-section custom-details">
           <summary>查看完整方案（${details.length} 部分${alts.length ? ' · ' + alts.length + ' 个备选' : ''}）</summary>
           ${details.map(sec => `<div style="margin-top:8px;"><div style="font-weight:700;font-size:13px;">${esc(sec.heading || '')}</div><ul class="custom-detail-ul">${(sec.items || []).map(it => `<li>${esc(it)}</li>`).join('')}</ul></div>`).join('')}
           ${alts.length ? `<div style="margin-top:10px;"><div style="font-weight:700;font-size:13px;">备选方案</div>${alts.map((a, i) => `<div style="font-size:12.5px;color:var(--text-secondary);margin-top:4px;">${i + 1}. <strong>${esc(a.title)}</strong>：${esc(a.desc || '')}</div>`).join('')}</div>` : ''}
         </details>
         ${actionsHtml}${statsHtml}${libHtml}`;
+      return;
+    }
+
+    if (activeModal === 'occupation-onboarding') {
+      titleWrap.innerHTML = `${iconChipHtml('star', '#6B57D6')}<div><div style="font-size:16px;font-weight:750;">先选择你的职业</div><div style="font-size:12px;color:var(--text-secondary);">首页会按职业预置默认模块与零输入建议，可随时在「我的」里更改</div></div>`;
+      body.innerHTML = `
+        <div class="detail-section">
+          <div class="occupation-grid">
+            ${D.OCCUPATION_PRESETS.map(o => `
+              <button type="button" class="occupation-card ${(state.occupationId || 'office') === o.id ? 'active' : ''}" data-set-occupation="${o.id}">
+                ${iconChipHtml(o.icon, o.color)}
+                <div><div style="font-weight:750;font-size:14px;">${esc(o.name)}</div><div style="font-size:11.5px;color:var(--text-secondary);margin-top:2px;line-height:1.45;">${esc(o.desc)}</div></div>
+              </button>
+            `).join('')}
+          </div>
+        </div>
+        <div class="detail-section" style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center;">
+          <span style="font-size:12px;color:var(--text-tertiary);">可随时更改，历史记录都会保留</span>
+          <button type="button" class="glass-btn" data-action="skip-occupation">先跳过（默认上班族）</button>
+        </div>
+      `;
       return;
     }
 
@@ -3447,6 +3623,18 @@ JSON 格式：
         return;
       }
 
+      const setOcc = e.target.closest('[data-set-occupation]');
+      if (setOcc) {
+        const id = setOcc.dataset.setOccupation;
+        applyOccupation(id);
+        const preset = D.getOccupationPreset(id);
+        if (activeModal === 'occupation-onboarding' || activeModal === 'occupation-switch') closeModal();
+        else if (activeModal) renderModalContent();
+        renderAll();
+        toast(`已切换为「${preset.name}」：首页模块与建议已更新，历史记录保留`);
+        return;
+      }
+
       const setGender = e.target.closest('[data-set-gender]');
       if (setGender) {
         state.gender = setGender.dataset.setGender === 'male' ? 'male' : 'female';
@@ -3651,6 +3839,73 @@ JSON 格式：
           }
           commit(); renderModalContent();
           toast('已按你的输入更新方案 ✅');
+        }
+        if (act === 'skip-occupation') {
+          applyOccupation('office');
+          closeModal();
+          renderAll();
+          toast('已跳过，默认使用「上班族」模板，可在「我的」里随时更改');
+        }
+        if (act === 'go-modules') switchTab('modules');
+        if (act === 'custom-lookup-save') {
+          const cmid = (e.target.closest('[data-cmid]') || {}).dataset?.cmid;
+          const cm = state.customModules.find(c => c.id === cmid);
+          if (cm) {
+            const inp = document.getElementById('custom-lookup-keyword');
+            const kw = ((inp && inp.value) || '').trim();
+            if (!kw) { toast('先输入检索关键词'); return; }
+            cm.lookupKeyword = kw;
+            cm.lookupKeywords = Array.isArray(cm.lookupKeywords) ? cm.lookupKeywords : [];
+            if (!cm.lookupKeywords.some(x => (typeof x === 'string' ? x : x.text) === kw)) cm.lookupKeywords.unshift({ text: kw, at: D.todayKey() });
+            D.saveState(state);
+            renderModalContent(); renderAll();
+            toast(`已保存关键词「${kw}」`);
+          }
+          return;
+        }
+        if (act === 'custom-lookup-copy') {
+          const cmid = (e.target.closest('[data-cmid]') || {}).dataset?.cmid;
+          const cm = state.customModules.find(c => c.id === cmid);
+          if (cm) {
+            const inp = document.getElementById('custom-lookup-keyword');
+            const kw = ((inp && inp.value) || cm.lookupKeyword || '').trim();
+            if (!kw) { toast('先输入检索关键词'); return; }
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              navigator.clipboard.writeText(kw).then(() => toast('已复制关键词，可粘贴到数据库站内搜索')).catch(() => toast('复制失败，请手动选择复制'));
+            } else { toast('当前浏览器不支持自动复制，请手动复制'); }
+          }
+          return;
+        }
+        if (act === 'custom-lookup-open') {
+          const btn = e.target.closest('[data-cmid]');
+          const cmid = btn && btn.dataset.cmid;
+          const idx = Number(btn && btn.dataset.entryIndex);
+          const cm = state.customModules.find(c => c.id === cmid);
+          if (cm && cm.plan && cm.plan.lookup) {
+            const entry = (cm.plan.lookup.entries || [])[idx];
+            if (!entry) return;
+            const inp = document.getElementById('custom-lookup-keyword');
+            const kw = ((inp && inp.value) || cm.lookupKeyword || '').trim();
+            let url = entry.url || '';
+            if (url.includes('{q}')) {
+              if (!kw) { toast('先输入检索关键词再打开'); return; }
+              url = url.replace('{q}', encodeURIComponent(kw));
+            }
+            if (kw) {
+              cm.lookupKeyword = kw;
+              cm.lookupKeywords = Array.isArray(cm.lookupKeywords) ? cm.lookupKeywords : [];
+              if (!cm.lookupKeywords.some(x => (typeof x === 'string' ? x : x.text) === kw)) { cm.lookupKeywords.unshift({ text: kw, at: D.todayKey() }); D.saveState(state); }
+            }
+            window.open(url, '_blank', 'noopener,noreferrer');
+            toast(`已打开「${entry.name}」，请核对官方来源`);
+          }
+          return;
+        }
+        if (act === 'custom-lookup-ai') {
+          const cmid = (e.target.closest('[data-cmid]') || {}).dataset?.cmid;
+          const cm = state.customModules.find(c => c.id === cmid);
+          if (cm) generateLookupSummaryWithAI(cm);
+          return;
         }
         if (act === 'custom-alt') {
           const cm = state.customModules.find(c => c.id === (e.target.closest('[data-cmid]') || {}).dataset?.cmid);
@@ -5132,4 +5387,8 @@ JSON 格式：
   renderAll();
   initCompanionPet();
   initScreenSleepTracker();
+  // 首次进入：轻量职业选择（可跳过，默认上班族）
+  if (!state.occupationChosen) {
+    setTimeout(() => { if (!state.occupationChosen && !activeModal) openModal('occupation-onboarding'); }, 420);
+  }
 })();

@@ -451,6 +451,8 @@
     return {
       userName: '小黄同学',
       gender: 'female', // female | male —— 影响健身/运动的推荐侧重
+      occupationId: 'office', // 职业自适应默认模块
+      occupationChosen: false,
       theme: 'light', // auto | light | dark
       soundEnabled: true,
       ambientNoise: false,
@@ -650,6 +652,8 @@
       const parsed = JSON.parse(raw);
       // 迁移：旧默认「auto」现在统一回落到浅色，避免夜间自动切暗色让用户误以为颜色变了
       if (parsed.theme === 'auto') parsed.theme = 'light';
+      if (!parsed.occupationId) parsed.occupationId = 'office';
+      if (typeof parsed.occupationChosen !== 'boolean') parsed.occupationChosen = false;
       if (parsed.sleep && !parsed.sleep.screen) parsed.sleep.screen = { enabled: true, events: [], sessions: [], lastAnalyzedAt: null };
       if (parsed.sports && !Array.isArray(parsed.sports.runs)) parsed.sports.runs = [];
       if (parsed.sports && !parsed.sports.logs) parsed.sports.logs = {};
@@ -4171,6 +4175,549 @@
     return finalizeCustomPlan(merged, { name, userGoal: inputObj.userGoal || text, text, extra });
   }
 
+  /* ==========================================================================
+     职业自适应默认模块：OccupationPreset + 预置 CustomModulePlan
+     ========================================================================== */
+  const OCCUPATION_PRESETS = [
+    { id: 'office', name: '上班族', icon: 'check', color: '#4C8C7A', desc: '通用待办、日程与健康提醒',
+      moduleOrder: ['tasks', 'memo', 'work', 'sleep', 'weather', 'meals', 'fitness', 'sports', 'medicine', 'period', 'wardrobe', 'entertainment'],
+      defaultEnabled: ['tasks', 'memo', 'work', 'sleep', 'weather', 'meals', 'fitness'],
+      tasksTemplate: [{ title: '列出今天最重要的 3 件事', priority: 1 }, { title: '处理未读消息与邮件', priority: 2 }, { title: '下班前整理明日计划', priority: 2 }] },
+    { id: 'freelance', name: '自由职业', icon: 'star', color: '#8A6BA8', desc: '自我管理、专注块与任务安排',
+      moduleOrder: ['tasks', 'memo', 'fitness', 'meals', 'entertainment', 'weather', 'sleep', 'work', 'sports', 'medicine', 'period', 'wardrobe'],
+      defaultEnabled: ['tasks', 'memo', 'fitness', 'meals', 'entertainment', 'weather', 'sleep'],
+      tasksTemplate: [{ title: '确定今天唯一最重要的一件事', priority: 1 }, { title: '安排 1~2 个深度工作专注块', priority: 2 }, { title: '整理项目进度与明日计划', priority: 3 }] },
+    { id: 'other', name: '其他 / 自定义', icon: 'star', color: '#0E7490', desc: '通用模板，所有模块自由开关',
+      moduleOrder: ['tasks', 'memo', 'work', 'weather', 'sleep', 'meals', 'fitness', 'sports', 'medicine', 'period', 'wardrobe', 'entertainment'],
+      defaultEnabled: ['tasks', 'memo', 'work', 'weather', 'sleep', 'meals', 'fitness'],
+      tasksTemplate: [{ title: '写下今天想完成的一件事', priority: 1 }, { title: '整理备忘录里的待办项', priority: 2 }] },
+    { id: 'teacher', name: '老师', icon: 'school', color: '#60798C', desc: '课表、备课批改与护嗓久站提醒',
+      moduleOrder: ['work', 'tasks', 'memo', 'sleep', 'weather', 'fitness', 'medicine', 'meals', 'sports', 'period', 'wardrobe', 'entertainment'],
+      defaultEnabled: ['work', 'tasks', 'memo', 'sleep', 'weather', 'fitness'],
+      tasksTemplate: [
+        { title: '备课 20 分钟', priority: 1 },
+        { title: '批改作业 15 分钟', priority: 2 },
+        { title: '检查明日课件与教具', priority: 2 },
+      ] },
+    { id: 'student', name: '学生', icon: 'note', color: '#4C8C7A', desc: '课表、作业考试、论文查找与学习专注',
+      moduleOrder: ['work', 'tasks', 'memo', 'sleep', 'weather', 'fitness', 'meals', 'entertainment', 'sports', 'medicine', 'period', 'wardrobe'],
+      defaultEnabled: ['work', 'tasks', 'memo', 'sleep', 'weather', 'fitness'],
+      tasksTemplate: [
+        { title: '完成今日作业（先列清单）', priority: 1 },
+        { title: '整理考试/截止日期倒计时', priority: 2 },
+        { title: '预习明日课程 15 分钟', priority: 3 },
+      ] },
+    { id: 'lawyer', name: '律师', icon: 'note', color: '#5C7A8A', desc: '案件待办、法规判例检索与文书清单',
+      moduleOrder: ['tasks', 'memo', 'sleep', 'weather', 'work', 'fitness', 'meals', 'medicine', 'period', 'wardrobe', 'sports', 'entertainment'],
+      defaultEnabled: ['tasks', 'memo', 'sleep', 'weather'],
+      tasksTemplate: [
+        { title: '整理 1 个案件时间线', priority: 1 },
+        { title: '核对 1 个截止日/期限', priority: 1 },
+        { title: '检查证据清单是否完整', priority: 2 },
+      ] },
+    { id: 'researcher', name: '科研工作者', icon: 'sun', color: '#6B57D6', desc: '领域动态、文献笔记与实验写作',
+      moduleOrder: ['tasks', 'memo', 'sleep', 'weather', 'meals', 'fitness', 'work', 'sports', 'medicine', 'period', 'wardrobe', 'entertainment'],
+      defaultEnabled: ['tasks', 'memo', 'sleep', 'weather', 'meals'],
+      tasksTemplate: [
+        { title: '读 1 篇摘要并记 3 条笔记', priority: 1 },
+        { title: '整理 1 个待验证问题', priority: 2 },
+        { title: '推进实验/写作 30 分钟', priority: 2 },
+      ] },
+  ];
+
+  function getOccupationPreset(id) {
+    return OCCUPATION_PRESETS.find(o => o.id === id) || OCCUPATION_PRESETS.find(o => o.id === 'office');
+  }
+
+  function buildOccupationGreeting(state) {
+    const preset = getOccupationPreset(state.occupationId || 'office');
+    const name = String(state.userName || '朋友').trim();
+    const baseName = name.replace(/同学$/, '');
+    const pending = Array.isArray(state.tasks) ? state.tasks.filter(t => !t.done).length : 0;
+    let slots = 0;
+    try { slots = buildWorkPlan(state.work).todaySlots.length; } catch (_) {}
+    if (preset.id === 'teacher') return `${baseName}老师，今天 ${slots} 节课，${pending} 项待办`;
+    if (preset.id === 'student') return `${/同学$/.test(name) ? name : name + '同学'}，今天 ${slots} 节课，${pending} 项待办`;
+    if (preset.id === 'lawyer') return `${baseName}律师，今天 ${pending} 项案件待办`;
+    if (preset.id === 'researcher') return `${name}，今天 ${pending} 项科研待办`;
+    if (preset.id === 'freelance') return `${name}，今天有 ${pending} 项待办`;
+    const hour = new Date().getHours();
+    const g = hour < 5 ? '这么晚还没休息' : hour < 11 ? '早安' : hour < 13 ? '中午好' : hour < 18 ? '下午好' : hour < 23 ? '晚上好' : '夜深了';
+    return `${g}，${name}`;
+  }
+
+  // 预置职业模块（本质是 CustomModulePlan，统一引擎生成并缓存）
+  function buildOccupationPresetModules(occupationId) {
+    const now = new Date().toISOString();
+    const mk = (presetId, def) => {
+      const p = finalizeCustomPlan(Object.assign({
+        type: 'habit',
+        name: def.name,
+        title: def.name,
+        icon: def.icon || 'star',
+        color: def.color || '#0E7490',
+        category: def.category || '职业模块',
+        keywords: [def.name, occupationId],
+        highlights: def.lookup ? { lookup: def.lookup } : undefined,
+      }, def.plan), { name: def.name, userGoal: def.plan.userGoal || def.name, text: def.name });
+      p.occupationId = occupationId;
+      p.presetId = presetId;
+      if (def.lookup) p.lookup = def.lookup;
+      return {
+        id: 'occ_' + occupationId + '_' + presetId,
+        presetId,
+        occupationId,
+        name: def.name,
+        icon: def.icon || p.icon || 'star',
+        color: def.color || p.color || '#0E7490',
+        category: p.category,
+        goalInput: '',
+        plan: p,
+        checkIns: {},
+        records: {},
+        taskDone: {},
+      };
+    };
+
+    if (occupationId === 'teacher') {
+      return [mk('teacher_health', {
+        name: '嗓音与久站护理', icon: 'heart', color: '#C09358', category: '职业健康',
+        plan: {
+          conclusion: '今天护嗓 + 久站放松：课间喝温水、课后拉伸，别硬扛',
+          cardConclusion: '今天护嗓 + 久站放松：课间喝温水、课后拉伸，别硬扛',
+          cardReason: '老师每天说话多、站立久，课堂间隙的小动作能减少声带与腰腿疲劳',
+          reasons: ['你选择了「老师」，已按用嗓和久站特点生成护理方案', '课间 2 分钟的小动作比硬撑更有效'],
+          tasks: [
+            { title: '课间喝温水', desc: '小口慢饮，每节课后 100~200ml，避免冰水和过浓的茶', amountOrDuration: '课间 · 1 杯', tips: '嗓干时先喝几口温水再说话', alternatives: ['自备保温杯，放讲台随手可拿'] },
+            { title: '课间踝泵与伸展', desc: '勾脚伸腿 10 次，伸展小腿与腰背，缓解久站', amountOrDuration: '2 分钟', tips: '扶着讲台或墙保持平衡', alternatives: ['坐着做踝泵 20 次'] },
+            { title: '课堂发声小技巧', desc: '讲课降一点调门、放慢语速，少清嗓，用气息带声音', amountOrDuration: '课堂上', tips: '需要大声时用扩音器，别吼', alternatives: ['提前写好板书/课件，减少连续讲话'] },
+            { title: '课后放松', desc: '热敷或轻揉小腿、肩颈 5 分钟', amountOrDuration: '5 分钟', tips: '晚上早点休息，少熬夜', alternatives: ['睡前温水泡脚 10 分钟'] },
+          ],
+          dailyTips: [
+            { title: '课间喝温水', durationOrAmount: '1 杯', keyPoint: '小口慢饮，避免冰水' },
+            { title: '课间踝泵与伸展', durationOrAmount: '2 分钟', keyPoint: '勾脚伸腿，缓解久站' },
+            { title: '课后放松', durationOrAmount: '5 分钟', keyPoint: '热敷或轻揉小腿肩颈' },
+          ],
+          safetyTips: [
+            '持续声嘶超过 2 周、咽喉疼痛明显或反酸烧心，请到耳鼻喉科就诊',
+            '久站后小腿肿胀疼痛、静脉曲张明显时应减少站立并及时就医',
+            '不要靠含片/喉糖硬撑过度用嗓，多喝温水才是根本',
+          ],
+          details: [
+            { heading: '护嗓要点', items: ['课间喝温水，小口慢饮', '讲课降调慢语速，少清嗓', '需要大声时用扩音器，别硬吼', '避免烟酒和辛辣刺激'] },
+            { heading: '久站缓解', items: ['课间做踝泵和腿部伸展', '穿舒适的平底鞋，可备一双软底鞋', '回家后热敷或按摩小腿、肩颈'] },
+            { heading: '需要就医的信号', items: ['声嘶持续超过 2 周', '咽喉疼痛明显或吞咽困难', '小腿肿胀、疼痛或静脉曲张加重'] },
+          ],
+          alternatives: [
+            { title: '用扩音器减负', desc: '连堂课时用便携扩音器，减轻声带负担。', tips: [{ title: '准备扩音器', durationOrAmount: '课前', keyPoint: '检查电量，放在顺手位置' }] },
+            { title: '坐姿授课穿插', desc: '部分环节改为坐姿讲解或学生讨论，减少连续站立。', tips: [{ title: '穿插互动', durationOrAmount: '10 分钟', keyPoint: '安排学生讨论或练习，自己坐下歇会儿' }] },
+          ],
+          metrics: { items: [{ label: '护嗓任务', value: '2 项' }, { label: '缓解久站', value: '2 项' }, { label: '核心目标', value: '护嗓 + 放松' }], dailyTarget: 4, unit: '项任务', track: 'tasks' },
+          recordFields: { placeholder: '如：课间喝温水 2 次，课后拉伸 5 分钟' },
+          userGoal: '老师嗓音与久站护理',
+        },
+      })];
+    }
+
+    if (occupationId === 'student') {
+      return [
+        mk('paper_search', {
+          name: '论文查找', icon: 'note', color: '#4C8C7A', category: '学习检索',
+          lookup: {
+            keyword: '', placeholder: '输入研究关键词，如：大语言模型 教育应用',
+            title: '论文检索入口（不填充假论文）',
+            entries: [
+              { name: '知网 CNKI', url: 'https://www.cnki.net/', desc: '中文期刊/学位论文（复制关键词到站内检索）' },
+              { name: 'Google Scholar', url: 'https://scholar.google.com/scholar?q={q}', desc: '中英文学术搜索' },
+              { name: 'arXiv', url: 'https://arxiv.org/search/?query={q}&searchtype=all', desc: '开放预印本，看最新进展' },
+              { name: '万方数据', url: 'https://www.wanfangdata.com.cn/', desc: '中文学位论文/期刊' },
+            ],
+            disclaimer: '本地不会编造或填充论文；请通过上方官方入口检索，引用前核对原文与年份。',
+          },
+          plan: {
+            conclusion: '先用关键词打开检索入口：定 3 个关键词 → 筛选 2~3 篇 → 读 1 篇摘要并记笔记',
+            cardConclusion: '先用关键词打开检索入口：定 3 个关键词 → 筛选 2~3 篇 → 读 1 篇摘要并记笔记',
+            cardReason: '先定关键词再检索，效率最高；所有文献以原文数据库为准，本地不虚构结果',
+            reasons: ['选择了「学生」职业，已为你准备论文查找与文献记录流程', '本地只保存关键词、入口与笔记，不编造实时论文'],
+            tasks: [
+              { title: '确定 3 个检索关键词', desc: '写下研究主题 + 同义词/英文词，便于多入口检索', amountOrDuration: '5 分钟', tips: '如「大模型 教育应用 / LLM education」', alternatives: ['先问老师/同学要 1 个推荐关键词'] },
+              { title: '打开检索入口筛选文献', desc: '用上方知网 / Google Scholar / arXiv 入口检索，看标题摘要筛选 2~3 篇', amountOrDuration: '15 分钟', tips: '优先近 3 年、高被引或综述', alternatives: ['只搜中文数据库，降低阅读压力'] },
+              { title: '读 1 篇摘要并记笔记', desc: '记录研究问题、方法、结论各 1 句', amountOrDuration: '10 分钟', tips: '写到下方记录或文献笔记模块', alternatives: ['只读摘要和结论两部分'] },
+              { title: '保存关键词与待读列表', desc: '把本次关键词保存到上方，待读文献记在记录区', amountOrDuration: '2 分钟', tips: '下次可以直接接着找', alternatives: ['截图收藏页面并标注日期'] },
+            ],
+            dailyTips: [
+              { title: '确定关键词', durationOrAmount: '5 分钟', keyPoint: '主题词 + 英文词' },
+              { title: '数据库检索筛选', durationOrAmount: '15 分钟', keyPoint: '官方入口检索，核对原文' },
+              { title: '读 1 篇摘要记笔记', durationOrAmount: '10 分钟', keyPoint: '问题/方法/结论各一句' },
+            ],
+            safetyTips: [
+              '本地不展示或编造实时论文数据，请打开官方数据库检索并核对原文',
+              '引用数据与结论前阅读原文，注意论文年份、来源与撤稿信息',
+              '论文查重与引用格式以学校/期刊要求为准',
+            ],
+            details: [
+              { heading: '检索入口说明', items: ['知网 CNKI：中文期刊与学位论文（复制关键词到站内搜索）', 'Google Scholar：中英文综合学术搜索', 'arXiv：最新预印本，适合看前沿进展（需甄别未同行评审）', '万方数据：中文学位论文与期刊'] },
+              { heading: '检索技巧', items: ['关键词组合：主题词 + 限定词（年份/方法/场景）', '先看综述和近 3 年高被引文章', '记录检索日期与关键词，方便复现'] },
+              { heading: '阅读笔记模板', items: ['研究问题：____', '方法：____', '主要结论：____', '我的疑问：____'] },
+            ],
+            alternatives: [
+              { title: '只读一篇综述', desc: '时间少就先找一篇综述，快速建立框架。', tips: [{ title: '搜综述', durationOrAmount: '10 分钟', keyPoint: '关键词 + 综述/Review' }] },
+              { title: '先问老师/师兄师姐', desc: '请对方推荐 2 篇入门文献，再顺藤摸瓜。', tips: [{ title: '要推荐', durationOrAmount: '5 分钟', keyPoint: '记下推荐的作者与关键词' }] },
+            ],
+            metrics: { items: [{ label: '关键词', value: '3 个' }, { label: '今日阅读', value: '1 篇摘要' }, { label: '核验原则', value: '以官方数据库为准' }], dailyTarget: 4, unit: '项任务', track: 'tasks' },
+            recordFields: { placeholder: '如：关键词「大模型 教育」，筛选 5 篇，精读摘要 1 篇，笔记…' },
+            userGoal: '学生论文查找',
+          },
+        }),
+        mk('study_focus', {
+          name: '学习专注', icon: 'fitness', color: '#6B57D6', category: '学习专注',
+          plan: {
+            conclusion: '今天先完成 1~2 个 25 分钟专注块：手机拿远、只做一件事',
+            cardConclusion: '今天先完成 1~2 个 25 分钟专注块：手机拿远、只做一件事',
+            cardReason: '一次只做一件事并配上短休息，注意力更容易保持',
+            reasons: ['选择了「学生」职业，已为你准备学习专注流程', '25 分钟一个番茄钟，适合写作业、复习和读论文'],
+            tasks: [
+              { title: '清理桌面与手机', desc: '只留当前任务的书本/电脑，手机静音放远', amountOrDuration: '2 分钟', tips: '关掉消息弹窗', alternatives: ['把手机交给室友/放另一个房间'] },
+              { title: '25 分钟专注块', desc: '只做一件事：写作业/复习/读论文', amountOrDuration: '25 分钟', tips: '卡住先记下，不立刻查手机', alternatives: ['先做 15 分钟迷你版'] },
+              { title: '起身休息远眺', desc: '站起来走动、喝水、看远处 20 秒', amountOrDuration: '5 分钟', tips: '别用这 5 分钟刷短视频', alternatives: ['做一组肩颈拉伸'] },
+              { title: '记录完成情况', desc: '写下专注块完成了什么、下一块做什么', amountOrDuration: '2 分钟', tips: '在下方记录区打卡', alternatives: ['口述总结给同学听'] },
+            ],
+            dailyTips: [
+              { title: '清理桌面', durationOrAmount: '2 分钟', keyPoint: '手机静音放远' },
+              { title: '25 分钟专注', durationOrAmount: '1 个番茄钟', keyPoint: '只做一件事' },
+              { title: '休息远眺', durationOrAmount: '5 分钟', keyPoint: '起身活动，不刷短视频' },
+            ],
+            safetyTips: ['每 25 分钟起身活动、远眺 20 秒，保护眼睛和颈椎', '别熬夜硬撑，保证睡眠记忆才牢固', '遇到实在学不进去的挫败感，先休息再继续，别自责'],
+            details: [
+              { heading: '番茄钟流程', items: ['写下这一轮唯一目标', '专注 25 分钟，中途不切换任务', '休息 5 分钟', '每 4 轮休息 15~20 分钟'] },
+              { heading: '专注环境', items: ['桌面只留当前资料', '手机静音放到够不到的地方', '固定图书馆/自习室座位更容易进入状态'] },
+              { heading: '常见分心处理', items: ['脑子里冒出杂念先写在纸上', '想查资料先记下关键词，休息时再查', '困了先站起来喝水，别硬撑'] },
+            ],
+            alternatives: [
+              { title: '15 分钟迷你专注', desc: '状态不好时先做一个 15 分钟迷你块。', tips: [{ title: '15 分钟起步', durationOrAmount: '15 分钟', keyPoint: '只做最简单的开头' }] },
+              { title: '结伴学习', desc: '和同学一起自习，互相监督。', tips: [{ title: '约同学自习', durationOrAmount: '1 小时', keyPoint: '开始前约定手机放桌上不看' }] },
+            ],
+            metrics: { items: [{ label: '今日专注块', value: '1~2 个' }, { label: '每块时长', value: '25 分钟' }, { label: '休息', value: '5 分钟' }], dailyTarget: 4, unit: '项任务', track: 'tasks' },
+            recordFields: { placeholder: '如：完成 2 个 25 分钟专注块，写完高数作业…' },
+            userGoal: '学生学习专注',
+          },
+        }),
+      ];
+    }
+
+    if (occupationId === 'lawyer') {
+      return [
+        mk('case_todos', {
+          name: '案件待办', icon: 'check', color: '#5C7A8A', category: '案件管理',
+          plan: {
+            conclusion: '今天先整理 1 个案件时间线 / 核对 1 个截止日 / 检查证据清单',
+            cardConclusion: '今天先整理 1 个案件时间线 / 核对 1 个截止日 / 检查证据清单',
+            cardReason: '案件管理最怕遗漏期限和证据，先抓三件最容易出问题的事',
+            reasons: ['选择了「律师」职业，已按案件管理重点生成今日待办', '先整理时间线、期限与证据清单，降低遗漏风险'],
+            tasks: [
+              { title: '整理 1 个案件时间线', desc: '按日期列出关键事件、沟通记录与提交节点', amountOrDuration: '20 分钟', tips: '用时间线表格/清单记录，标出争议点', alternatives: ['先只整理最近 7 天的关键事件'] },
+              { title: '核对 1 个截止日/期限', desc: '检查诉讼时效、举证期限、上诉期等关键节点', amountOrDuration: '10 分钟', tips: '以案卷和法院通知为准，拿不准及时与主办律师确认', alternatives: ['把所有期限抄到日历并设提醒'] },
+              { title: '检查证据清单', desc: '核对证据是否齐全、原件/复印件、份数是否够', amountOrDuration: '15 分钟', tips: '列清单逐项打勾，缺项标红', alternatives: ['先核对与明日开庭/提交相关的证据'] },
+              { title: '记录今日进展', desc: '在下方记录完成了什么、还有什么待核', amountOrDuration: '2 分钟', tips: '方便明天接着做', alternatives: ['写一条给团队的进度消息'] },
+            ],
+            dailyTips: [
+              { title: '整理案件时间线', durationOrAmount: '20 分钟', keyPoint: '按日期列关键事件' },
+              { title: '核对截止日', durationOrAmount: '10 分钟', keyPoint: '以案卷和法院通知为准' },
+              { title: '检查证据清单', durationOrAmount: '15 分钟', keyPoint: '齐全/原件/份数逐项核对' },
+            ],
+            safetyTips: [
+              '本工具仅用于个人事务管理，不构成正式法律意见，不替代律师专业判断',
+              '所有期限、法条与程序要求请以案卷材料、法院通知和官方数据库为准',
+              '注意保密：不要在公开网络或第三方工具上传当事人隐私和案卷原件',
+            ],
+            details: [
+              { heading: '案件时间线模板', items: ['日期｜事件｜来源材料｜下一步', '标出争议焦点与对应证据', '同步更新到团队共享的案卷目录'] },
+              { heading: '截止日核对要点', items: ['诉讼时效、举证期限、答辩期、上诉期', '开庭/提交材料时间与地点', '以法院书面通知和案卷为准，不确定的先向主办律师确认'] },
+              { heading: '证据清单核对', items: ['证据名称、页数、原件/复印件', '证明目的', '提交份数（法院+对方当事人）', '电子证据是否已固定/备份'] },
+            ],
+            alternatives: [
+              { title: '只抓一个案件', desc: '案件多时先挑最近有期限的一个，集中整理完。', tips: [{ title: '聚焦一个案件', durationOrAmount: '20 分钟', keyPoint: '先做最紧急的那一件' }] },
+              { title: '先核对期限', desc: '时间很紧时优先把所有截止日核对一遍。', tips: [{ title: '期限优先', durationOrAmount: '15 分钟', keyPoint: '先排除错过期限的风险' }] },
+            ],
+            metrics: { items: [{ label: '今日案件任务', value: '3 项' }, { label: '重点', value: '时间线 · 期限 · 证据' }, { label: '边界', value: '不替代正式法律意见' }], dailyTarget: 4, unit: '项任务', track: 'tasks' },
+            recordFields: { placeholder: '如：整理了 XX 案时间线，核对了举证期限…' },
+            userGoal: '律师案件待办',
+          },
+        }),
+        mk('law_search', {
+          name: '法规判例检索', icon: 'note', color: '#5C7A8A', category: '法律检索',
+          lookup: {
+            keyword: '', placeholder: '输入案由/法条关键词，如：民间借贷 利息',
+            title: '法规与判例检索入口（不伪造法条编号与条文）',
+            entries: [
+              { name: '国家法律法规数据库', url: 'https://flk.npc.gov.cn/', desc: '官方法律、行政法规、地方性法规（复制关键词到站内检索）' },
+              { name: '中国裁判文书网', url: 'https://wenshu.court.gov.cn/', desc: '公开裁判文书检索（复制关键词到站内检索）' },
+              { name: '最高人民法院', url: 'https://www.court.gov.cn/', desc: '司法解释、指导性案例与权威发布' },
+              { name: '中国法院网', url: 'https://www.chinacourt.org/', desc: '法院资讯与案例参考' },
+            ],
+            disclaimer: '本工具只提供检索入口与记录，不生成或猜测法条编号/现行条文，不替代正式法律意见；请以官方发布和现行有效版本为准。',
+          },
+          plan: {
+            conclusion: '先定关键词 → 到官方数据库检索 → 核对现行有效性 → 记录要点与待核验点',
+            cardConclusion: '先定关键词 → 到官方数据库检索 → 核对现行有效性 → 记录要点与待核验点',
+            cardReason: '法律检索必须先保证来源官方、版本现行，再提炼要点；本地不编造法条和案例',
+            reasons: ['选择了「律师」职业，已为你准备法规判例检索与记录流程', '不伪造具体法条编号与现行条文，所有内容以官方来源为准'],
+            tasks: [
+              { title: '提炼检索关键词', desc: '案由 + 争议焦点 + 关键事实要素', amountOrDuration: '5 分钟', tips: '把关键词填到上方并保存', alternatives: ['先用一个最核心的案由词检索'] },
+              { title: '官方数据库检索', desc: '通过上方入口检索法律/司法解释/案例', amountOrDuration: '15 分钟', tips: '优先国家法律法规数据库、裁判文书网', alternatives: ['只检索司法解释和指导案例'] },
+              { title: '核对现行有效性', desc: '确认是否现行有效、有无修订/废止、发布日期', amountOrDuration: '10 分钟', tips: '页面注明版本与生效日期再引用', alternatives: ['记录检索时间，之后再次核验'] },
+              { title: '记录要点与待核验点', desc: '把检索结果、来源链接与疑问记到下方记录区', amountOrDuration: '5 分钟', tips: '区分已确认事实与待核验观点', alternatives: ['截图保存来源页面并标注日期'] },
+            ],
+            dailyTips: [
+              { title: '提取关键词', durationOrAmount: '5 分钟', keyPoint: '案由 + 争议焦点' },
+              { title: '官方入口检索', durationOrAmount: '15 分钟', keyPoint: '以官方数据库为准' },
+              { title: '核对现行有效', durationOrAmount: '10 分钟', keyPoint: '版本、生效日期、修订情况' },
+            ],
+            safetyTips: [
+              '本工具不提供正式法律意见，不替代执业律师对具体案件的专业判断',
+              '本地绝不编造法条编号、现行条文或裁判结果；请通过官方数据库核对现行有效文本',
+              '检索结果需与案卷材料和最新司法解释交叉核验；注意保护当事人隐私与保密义务',
+            ],
+            details: [
+              { heading: '检索入口说明', items: ['国家法律法规数据库：查法律、行政法规、地方性法规现行文本', '中国裁判文书网：查公开裁判文书（注意是否公开及脱敏）', '最高人民法院：司法解释、指导性案例、权威发布', '中国法院网：法院资讯与案例参考'] },
+              { heading: '检索步骤', items: ['提炼案由/争议焦点/关键事实', '官方数据库检索', '核对现行有效性与发布日期', '记录来源、检索日期与待核验点'] },
+              { heading: '记录模板', items: ['检索关键词：____', '来源与链接：____', '现行有效性/版本：待核验', '可参考要点：____', '待与主办律师确认：____'] },
+            ],
+            alternatives: [
+              { title: '只查现行法条', desc: '时间紧先确认最核心的一条现行规定。', tips: [{ title: '聚焦核心法条', durationOrAmount: '10 分钟', keyPoint: '先核对现行有效性' }] },
+              { title: '先查类案思路', desc: '优先检索同一案由的公开裁判文书找争议焦点。', tips: [{ title: '类案检索', durationOrAmount: '15 分钟', keyPoint: '记录案号与裁判要点，以原文为准' }] },
+            ],
+            metrics: { items: [{ label: '检索步骤', value: '4 项' }, { label: '核验要求', value: '官方来源 · 现行有效' }, { label: '边界', value: '不替代正式法律意见' }], dailyTarget: 4, unit: '项任务', track: 'tasks' },
+            recordFields: { placeholder: '如：检索关键词「民间借贷 利息」，核对了现行司法解释，记录要点…' },
+            userGoal: '律师法规判例检索',
+          },
+        }),
+        mk('doc_checklist', {
+          name: '文书清单', icon: 'note', color: '#8A7D6B', category: '文书管理',
+          plan: {
+            conclusion: '今天核对一份文书的要点：当事人信息、日期金额、诉求/逻辑与附件齐全',
+            cardConclusion: '今天核对一份文书的要点：当事人信息、日期金额、诉求/逻辑与附件齐全',
+            cardReason: '文书出错多在小细节：信息、日期、金额与附件，提交前逐项过一遍最稳妥',
+            reasons: ['选择了「律师」职业，已为你生成文书核对清单', '逐项核对信息、期限与附件，减少低级错误'],
+            tasks: [
+              { title: '核对当事人信息', desc: '姓名/名称、身份证号/统一社会信用代码、地址与联系方式', amountOrDuration: '10 分钟', tips: '以证件/营业执照原件为准', alternatives: ['只核对与本次提交相关的当事人'] },
+              { title: '核对日期与金额', desc: '起诉/答辩日期、履行期限、利息与金额计算', amountOrDuration: '10 分钟', tips: '金额大小写一致，计算过程留痕', alternatives: ['用表格列出金额计算过程'] },
+              { title: '检查诉求/逻辑与格式', desc: '诉讼请求是否明确、事实与理由是否对应、格式是否符合要求', amountOrDuration: '15 分钟', tips: '对照法院要求检查格式与份数', alternatives: ['对照模板/以往同类文书逐项看'] },
+              { title: '确认附件与签字盖章', desc: '证据目录、附件份数、签字盖章与提交期限', amountOrDuration: '5 分钟', tips: '列出清单逐项打勾', alternatives: ['请同事帮忙交叉复核'] },
+            ],
+            dailyTips: [
+              { title: '当事人信息', durationOrAmount: '10 分钟', keyPoint: '以证件原件为准' },
+              { title: '日期与金额', durationOrAmount: '10 分钟', keyPoint: '大小写一致，计算留痕' },
+              { title: '诉求与附件', durationOrAmount: '15 分钟', keyPoint: '格式/份数/签字盖章逐项核对' },
+            ],
+            safetyTips: [
+              '本清单仅作事务提醒，不构成正式法律意见；具体文书内容与程序要求请以法律法规和办案要求为准',
+              '文书涉及当事人隐私与秘密，注意保密，勿在非安全环境上传或分享',
+              '提交前建议由主办律师或同事交叉复核，避免遗漏关键事实和法律依据',
+            ],
+            details: [
+              { heading: '通用核对清单', items: ['当事人身份信息与联系方式', '日期、期限与金额（大小写一致）', '诉讼请求/答辩意见是否明确', '事实与理由是否对应证据', '证据目录、附件份数与签字盖章', '提交法院/对方份数与提交方式'] },
+              { heading: '常见低级错误', items: ['名字/日期/金额复制粘贴未改', '附件漏页或少份', '引用法条未核对现行有效版本', '未签名/未盖章/未写日期'] },
+            ],
+            alternatives: [
+              { title: '只核对最容易错的 3 项', desc: '时间紧就只查当事人信息、日期金额、附件份数。', tips: [{ title: '三项必查', durationOrAmount: '10 分钟', keyPoint: '信息 · 金额 · 附件' }] },
+              { title: '交叉复核', desc: '和同事互相检查对方的文书。', tips: [{ title: '同事互查', durationOrAmount: '15 分钟', keyPoint: '换一双眼睛更容易发现问题' }] },
+            ],
+            metrics: { items: [{ label: '核对项', value: '4 项' }, { label: '重点', value: '信息 · 金额 · 附件' }, { label: '原则', value: '提交前交叉复核' }], dailyTarget: 4, unit: '项任务', track: 'tasks' },
+            recordFields: { placeholder: '如：核对 XX 案答辩状，发现 1 处日期需修改…' },
+            userGoal: '律师文书清单',
+          },
+        }),
+      ];
+    }
+
+    if (occupationId === 'researcher') {
+      return [
+        mk('field_watch', {
+          name: '领域动态', icon: 'sun', color: '#6B57D6', category: '科研动态',
+          lookup: {
+            keyword: '', placeholder: '输入研究关键词，如：大模型 推理 / 钙钛矿 稳定性',
+            title: '领域检索入口（本地不假装实时，不虚构论文）',
+            entries: [
+              { name: 'arXiv', url: 'https://arxiv.org/search/?query={q}&searchtype=all', desc: '预印本最新进展（需甄别未同行评审）' },
+              { name: 'Google Scholar', url: 'https://scholar.google.com/scholar?q={q}', desc: '综合学术搜索与引用追踪' },
+              { name: 'PubMed', url: 'https://pubmed.ncbi.nlm.nih.gov/?term={q}', desc: '生物医学文献' },
+              { name: '知网 CNKI', url: 'https://www.cnki.net/', desc: '中文期刊与学位论文（复制关键词到站内检索）' },
+            ],
+            disclaimer: '本地不会虚构「最新论文」或假装实时更新；请通过上方入口检索并核对原文。更新实时内容需后续接入 API/RSS。',
+          },
+          plan: {
+            conclusion: '今天读 1 篇摘要 + 记 3 条笔记 + 整理 1 个待验证问题',
+            cardConclusion: '今天读 1 篇摘要 + 记 3 条笔记 + 整理 1 个待验证问题',
+            cardReason: '领域动态靠稳定输入：每天少量检索与记录，比一次刷很多更有积累',
+            reasons: ['选择了「科研工作者」职业，已为你准备领域动态跟进流程', '本地只提供检索计划、入口与记录，不编造实时论文数据'],
+            tasks: [
+              { title: '明确 1~3 个研究关键词', desc: '写下当前课题/方向的核心关键词与英文词', amountOrDuration: '5 分钟', tips: '保存到上方关键词，下次直接复用', alternatives: ['先用一个最核心的关键词'] },
+              { title: '通过入口检索最新进展', desc: '用上方 arXiv/Scholar 等入口，按日期排序筛选近期文献', amountOrDuration: '10 分钟', tips: '看标题+摘要，挑 1 篇最相关的', alternatives: ['只看综述或高被引'] },
+              { title: '读 1 篇摘要并记 3 条笔记', desc: '研究问题、方法、结论/局限各记一句', amountOrDuration: '15 分钟', tips: '写到下方记录或文献笔记，标记待核验', alternatives: ['只读摘要和结论'] },
+              { title: '整理 1 个待验证问题', desc: '把阅读中产生的疑问写成可验证的小问题', amountOrDuration: '5 分钟', tips: '越具体越好，下一步可以查什么', alternatives: ['记下 1 个不懂的术语，之后查清'] },
+            ],
+            dailyTips: [
+              { title: '定研究关键词', durationOrAmount: '5 分钟', keyPoint: '保存英文/中文关键词' },
+              { title: '入口检索筛选', durationOrAmount: '10 分钟', keyPoint: '官方入口检索并核对原文' },
+              { title: '读摘要记 3 条笔记', durationOrAmount: '15 分钟', keyPoint: '问题 / 方法 / 结论或局限' },
+            ],
+            safetyTips: [
+              '本地不虚构实时论文、影响因子或引用数据；检索结果以官方数据库和论文原文为准',
+              '预印本未经同行评审，引用前核对原文与发表状态',
+              '注意文献版权与数据合规，实验安全与伦理要求以所在机构规定为准',
+            ],
+            details: [
+              { heading: '检索入口说明', items: ['arXiv：预印本，更新快，注意未同行评审', 'Google Scholar：综合搜索，关注引用与版本', 'PubMed：生物医学文献', '知网：中文文献（复制关键词到站内检索）'] },
+              { heading: '每日跟进节奏', items: ['每天固定 15~20 分钟看领域动态', '关键词分核心词/扩展词，定期调整', '读到的内容记入文献笔记，标出待验证问题'] },
+              { heading: '笔记模板', items: ['标题/作者/年份/来源：____', '研究问题：____', '方法：____', '结论与局限：____', '待验证问题：____'] },
+            ],
+            alternatives: [
+              { title: '只看一篇综述', desc: '时间少就找一篇近期综述快速了解全貌。', tips: [{ title: '搜综述', durationOrAmount: '10 分钟', keyPoint: '关键词 + review / 综述' }] },
+              { title: '只记录一个问题', desc: '不想读长文就只找 1 个待验证问题并记下。', tips: [{ title: '提出一个问题', durationOrAmount: '5 分钟', keyPoint: '写成一句可验证的假设' }] },
+            ],
+            metrics: { items: [{ label: '今日阅读', value: '1 篇摘要' }, { label: '笔记', value: '3 条' }, { label: '待验证问题', value: '1 个' }], dailyTarget: 4, unit: '项任务', track: 'tasks' },
+            recordFields: { placeholder: '如：关键词「LLM reasoning」，读了 1 篇摘要，笔记 3 条，待验证问题…' },
+            userGoal: '科研领域动态',
+          },
+        }),
+        mk('lit_notes', {
+          name: '文献笔记', icon: 'note', color: '#4C8C7A', category: '科研记录',
+          plan: {
+            conclusion: '今天把读过的一篇文献整理成 4 行笔记：问题 / 方法 / 结论 / 我的疑问',
+            cardConclusion: '今天把读过的一篇文献整理成 4 行笔记：问题 / 方法 / 结论 / 我的疑问',
+            cardReason: '用自己的话写下来，才能真正变成自己的东西，也方便写作时引用',
+            reasons: ['选择了「科研工作者」职业，已为你准备文献笔记流程', '四行笔记模板足够轻，能坚持记录和回顾'],
+            tasks: [
+              { title: '选一篇待读文献', desc: '从待读列表或检索结果中挑 1 篇', amountOrDuration: '2 分钟', tips: '优先与当前课题最相关的', alternatives: ['先从摘要开始读'] },
+              { title: '写研究问题与方法', desc: '用 1~2 句话概括它要解决什么、怎么做', amountOrDuration: '10 分钟', tips: '不用照抄，用自己的话', alternatives: ['只摘录原文关键句并标注页码'] },
+              { title: '写结论、局限与疑问', desc: '主要结论、可能的局限、我想进一步验证的问题', amountOrDuration: '10 分钟', tips: '区分作者结论与自己的猜测', alternatives: ['只写 1 条结论 + 1 个疑问'] },
+              { title: '标注来源与日期', desc: '记下标题/作者/年份/链接和阅读日期', amountOrDuration: '2 分钟', tips: '方便以后核对原文', alternatives: ['截图保存首页并命名'] },
+            ],
+            dailyTips: [
+              { title: '选一篇文献', durationOrAmount: '2 分钟', keyPoint: '从待读里挑最相关的' },
+              { title: '问题 + 方法', durationOrAmount: '10 分钟', keyPoint: '用自己的话写' },
+              { title: '结论 + 疑问', durationOrAmount: '10 分钟', keyPoint: '区分原文结论与个人猜测' },
+            ],
+            safetyTips: ['引用前核对论文原文、年份与发表状态，不引用未读全文的数据', '记录时注意数据保密与版权，不随意外传未发表内容', 'AI 生成的摘要需人工核验，不能直接作为引用依据'],
+            details: [
+              { heading: '四行笔记模板', items: ['研究问题：____', '方法：____', '主要结论与局限：____', '我的疑问/待验证：____', '来源与阅读日期：____'] },
+              { heading: '整理建议', items: ['按主题或项目给笔记加标签', '每周回顾一次待验证问题', '写作时把相关笔记汇总到提纲下'] },
+            ],
+            alternatives: [
+              { title: '只记摘要卡', desc: '时间少只写 3 句摘要卡：问题、方法、结论。', tips: [{ title: '三句摘要', durationOrAmount: '8 分钟', keyPoint: '只写最关键的三句' }] },
+              { title: '语音口述笔记', desc: '读完直接语音转文字，再稍微整理。', tips: [{ title: '口述 2 分钟', durationOrAmount: '2 分钟', keyPoint: '录下自己的理解，再改成文字' }] },
+            ],
+            metrics: { items: [{ label: '今日笔记', value: '1 篇' }, { label: '笔记字段', value: '问题/方法/结论/疑问' }, { label: '核验', value: '引用前核对原文' }], dailyTarget: 4, unit: '项任务', track: 'tasks' },
+            recordFields: { placeholder: '如：读完《XXX》，问题… 方法… 结论… 我的疑问…' },
+            userGoal: '科研文献笔记',
+          },
+        }),
+        mk('focus_block', {
+          name: '科研专注块', icon: 'fitness', color: '#6B57D6', category: '科研专注',
+          plan: {
+            conclusion: '今天安排 1 个 45~90 分钟专注块：只推进实验/计算/写作中的一件',
+            cardConclusion: '今天安排 1 个 45~90 分钟专注块：只推进实验/计算/写作中的一件',
+            cardReason: '科研进展来自连续的深度时间，先定一个明确产出再去坐',
+            reasons: ['选择了「科研工作者」职业，已为你准备专注块流程', '一次只推进一件实验/写作任务，减少切换成本'],
+            tasks: [
+              { title: '写下本轮唯一产出', desc: '如：跑完一组对比实验 / 写完方法部分 300 字 / 改完图 1', amountOrDuration: '5 分钟', tips: '越具体越好，完成后可验证', alternatives: ['只定一个 25 分钟的小目标'] },
+              { title: '关闭干扰开始专注', desc: '消息静音、关掉无关网页，开始 45 分钟专注块', amountOrDuration: '45 分钟', tips: '中途卡住先记下，不回消息', alternatives: ['用 25 分钟番茄钟'] },
+              { title: '短暂休息与记录', desc: '起身活动，写下本轮卡点与下一步', amountOrDuration: '10 分钟', tips: '记录到下方，方便下次接着做', alternatives: ['只记一句下一步'] },
+            ],
+            dailyTips: [
+              { title: '定唯一产出', durationOrAmount: '5 分钟', keyPoint: '可验证的小成果' },
+              { title: '45 分钟专注块', durationOrAmount: '45 分钟', keyPoint: '关消息，只做这一件' },
+              { title: '休息 + 记录卡点', durationOrAmount: '10 分钟', keyPoint: '写下下一步' },
+            ],
+            safetyTips: ['实验操作遵守实验室安全规范与伦理要求，不单独进行危险操作', '久坐每 45 分钟起身活动，保护颈椎与眼睛', '数据和代码定期备份，重要结果保留原始记录'],
+            details: [
+              { heading: '专注块建议', items: ['开始前把手机静音放远', '把任务拆成可验证的小产出', '卡住超过 10 分钟先记下，休息后再处理'] },
+              { heading: '科研时间管理', items: ['实验、写作、读文献分块安排', '每周固定回顾进度和待验证问题', '给思考和失败留出时间'] },
+            ],
+            alternatives: [
+              { title: '25 分钟迷你块', desc: '状态不好时先用 25 分钟开始。', tips: [{ title: '25 分钟起步', durationOrAmount: '25 分钟', keyPoint: '只完成一个小步骤' }] },
+              { title: '先整理数据/图', desc: '不想做难的任务时，先整理数据或画一张图。', tips: [{ title: '整理结果', durationOrAmount: '30 分钟', keyPoint: '把已有结果整理清楚也是进展' }] },
+            ],
+            metrics: { items: [{ label: '今日专注块', value: '1 个' }, { label: '建议时长', value: '45~90 分钟' }, { label: '产出', value: '1 个可验证结果' }], dailyTarget: 3, unit: '项任务', track: 'tasks' },
+            recordFields: { placeholder: '如：完成 1 个 45 分钟专注块，写完方法部分 300 字…' },
+            userGoal: '科研专注块',
+          },
+        }),
+      ];
+    }
+
+    if (occupationId === 'office') {
+      return [mk('desk_health', {
+        name: '久坐健康提醒', icon: 'heart', color: '#0E7490', category: '职业健康',
+        plan: {
+          conclusion: '今天每坐 45 分钟起身 2 分钟：倒水、走动、远眺，下班前拉伸一下',
+          cardConclusion: '今天每坐 45 分钟起身 2 分钟：倒水、走动、远眺，下班前拉伸一下',
+          cardReason: '久坐是上班族最常见的健康隐患，规律打断久坐比周末猛运动更有效',
+          reasons: ['选择了「上班族」职业，已为你生成久坐健康提醒', '把起身和远眺拆进工作节奏，不额外占时间'],
+          tasks: [
+            { title: '每 45 分钟起身活动', desc: '站起来走动 2 分钟，接杯水或去个洗手间', amountOrDuration: '每 45 分钟 · 2 分钟', tips: '设个闹钟提醒自己', alternatives: ['每小时至少站起来一次'] },
+            { title: '远眺护眼 20 秒', desc: '看 6 米外的东西 20 秒，有意识多眨眼', amountOrDuration: '每 2 小时 · 20 秒', tips: '顺便活动一下脖子和肩膀', alternatives: ['看窗外或起身接水时顺便远眺'] },
+            { title: '调整坐姿', desc: '屏幕上沿与眼睛平齐、双脚平放、腰背有支撑', amountOrDuration: '1 分钟检查', tips: '椅子坐满，腰后垫个小靠枕', alternatives: ['用几本书垫高笔记本电脑'] },
+            { title: '下班前拉伸', desc: '扩胸、收下巴、肩颈和小腿拉伸各 20 秒', amountOrDuration: '5 分钟', tips: '下班前顺手做完', alternatives: ['回家后拉伸 5 分钟'] },
+          ],
+          dailyTips: [
+            { title: '每 45 分钟起身', durationOrAmount: '2 分钟', keyPoint: '倒水、走动一下' },
+            { title: '远眺 20 秒', durationOrAmount: '每 2 小时', keyPoint: '有意识多眨眼' },
+            { title: '下班前拉伸', durationOrAmount: '5 分钟', keyPoint: '扩胸、收下巴、肩颈' },
+          ],
+          safetyTips: ['久坐后出现单侧腿肿痛、胸闷气短等要及时就医', '颈肩疼痛向手臂放射或手指发麻，别只当劳损，去骨科/康复科看看', '拉伸动作以不引起疼痛为度，不要猛掰脖子', '久坐无法完全靠运动抵消，规律起身比周末猛练更关键'],
+          details: [
+            { heading: '工位 3 个调整', items: ['屏幕上沿与眼睛平齐，距离约一臂', '双脚平放地面，椅子坐满，腰后有支撑', '前臂自然放在桌面，肩膀放松不耸'] },
+            { heading: '工间微运动', items: ['每 45 分钟起身走动 2 分钟', '远眺 20 秒并眨眼', '扩胸、收下巴、肩绕环各 10 次'] },
+          ],
+          alternatives: [
+            { title: '用起身接水当提醒', desc: '不设闹钟，改成每次喝完水就去接一杯。', tips: [{ title: '小杯喝水', durationOrAmount: '每小时 1 杯', keyPoint: '水杯换小杯，增加起身次数' }] },
+            { title: '工间操 3 分钟', desc: '和同事一起做一段工间操或拉伸。', tips: [{ title: '工间操', durationOrAmount: '3 分钟', keyPoint: '肩颈、腰部、腿部各活动一下' }] },
+          ],
+          metrics: { items: [{ label: '今日提醒', value: '4 项' }, { label: '起身频率', value: '每 45 分钟' }, { label: '拉伸', value: '下班前 5 分钟' }], dailyTarget: 4, unit: '项任务', track: 'tasks' },
+          recordFields: { placeholder: '如：起身活动 5 次，下班前拉伸 5 分钟…' },
+          userGoal: '上班族久坐健康',
+        },
+      })];
+    }
+
+    if (occupationId === 'freelance') {
+      return [mk('freelance_focus', {
+        name: '专注块', icon: 'fitness', color: '#8A6BA8', category: '自由职业',
+        plan: {
+          conclusion: '今天先定一件最重要的事，然后用 1~2 个 45 分钟专注块推进它',
+          cardConclusion: '今天先定一件最重要的事，然后用 1~2 个 45 分钟专注块推进它',
+          cardReason: '自由职业没有外部日程约束，主动设专注块才能保证产出',
+          reasons: ['选择了「自由职业」职业，已为你生成专注块流程', '先定一件最重要的事，比同时铺开多件事更高效'],
+          tasks: [
+            { title: '定今天唯一最重要的事', desc: '写下一件完成后今天就算成功的事', amountOrDuration: '5 分钟', tips: '越具体越好', alternatives: ['从待办里挑一件最紧急的'] },
+            { title: '45 分钟深度工作块', desc: '消息静音、关闭无关网页，只做这一件事', amountOrDuration: '45 分钟', tips: '中途想法先记下，不切换', alternatives: ['先用 25 分钟番茄钟起步'] },
+            { title: '休息与收尾记录', desc: '起身活动，记录进度与下一步', amountOrDuration: '10 分钟', tips: '写下明天从哪继续', alternatives: ['只记一句下一步'] },
+          ],
+          dailyTips: [
+            { title: '定唯一要事', durationOrAmount: '5 分钟', keyPoint: '完成后今天就算成功' },
+            { title: '45 分钟深度块', durationOrAmount: '1~2 个', keyPoint: '静音，只做这一件' },
+            { title: '收尾记录', durationOrAmount: '10 分钟', keyPoint: '写下进度和下一步' },
+          ],
+          safetyTips: ['久坐每 45 分钟起身活动，保护颈椎和眼睛', '工作和休息划清界限，避免全天都在“半工作”', '收入不稳定时注意留应急金，量入为出'],
+          details: [
+            { heading: '自由职业节奏', items: ['上午安排最重要的深度工作块', '消息和杂事集中到固定时间处理', '下班前 10 分钟做收尾和明日计划'] },
+            { heading: '防拖延', items: ['把任务拆到 25 分钟能开始的第一步', '固定工作地点和开始时间', '找个同伴互相打卡'] },
+          ],
+          alternatives: [
+            { title: '25 分钟起步', desc: '状态不好时先做一个 25 分钟番茄钟。', tips: [{ title: '番茄钟', durationOrAmount: '25 分钟', keyPoint: '只做第一步' }] },
+            { title: '换到咖啡馆/自习室', desc: '在家容易分心就换个环境工作。', tips: [{ title: '换环境', durationOrAmount: '半天', keyPoint: '带好耳机和充电器' }] },
+          ],
+          metrics: { items: [{ label: '今日专注块', value: '1~2 个' }, { label: '时长', value: '45 分钟/块' }, { label: '原则', value: '先定一件最重要的事' }], dailyTarget: 3, unit: '项任务', track: 'tasks' },
+          recordFields: { placeholder: '如：完成 1 个 45 分钟专注块，交付了设计稿初稿…' },
+          userGoal: '自由职业专注块',
+        },
+      })];
+    }
+    return [];
+  }
+
   global.WisdomData = {
     MODULE_REGISTRY,
     MEAL_PLANS,
@@ -4213,6 +4760,10 @@
     finalizeCustomPlan,
     parseSceneGoalValues,
     matchLibraryNote,
+    OCCUPATION_PRESETS,
+    getOccupationPreset,
+    buildOccupationGreeting,
+    buildOccupationPresetModules,
     buildTaskBrief,
     buildSleepPlan,
     analyzeScreenSleep,
