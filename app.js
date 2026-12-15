@@ -1278,11 +1278,23 @@
       const sceneInfo = plan.type === 'scene'
         ? `\n场景类型：${plan.sceneLabel || plan.category}；用户填写的关键信息：${JSON.stringify(plan.sceneValues || {})}\n请生成更具体、贴合该目的地/条件的内容，details 按场景分栏（例如旅游：特色美食、周边住宿、行程建议、行前清单）。`
         : '';
+      const isLesson = plan.presetId === 'prepare_lesson' || (cm.occupationId === 'teacher' && /备课|教学/.test(cm.name + plan.category));
+      const lessonRule = isLesson ? (() => {
+        const gi = cm.moduleInputs || {};
+        const grade = String(gi.grade || '').trim();
+        if (/幼儿园|学前|小班|中班|大班/.test(grade)) {
+          return `\n【学段硬约束·幼儿园】必须游戏化、实物化、故事化（积木/水果/手指/图片/小篮子），严禁“自学教材”“刷题”“大量抽象算式训练”“讲练结合先讲清核心”；总时长 15~20 分钟且不超过 25 分钟；tasks 必须是 4~5 个 3~5 分钟的短环节（含律动/互动/手指谣），作业为亲子小游戏；不得出现“45分钟”“通用学科”“通用年级”“本节课课题”等占位词。`;
+        }
+        if (/小学低年级|[一二]年级/.test(grade)) {
+          return `\n【学段硬约束·小学低年级】具体情境 + 动手操作 + 口头表达，少书面；默认 25~30 分钟；tasks 4 个环节；不得出现占位词。`;
+        }
+        return `\n【学段约束】按“${grade || '用户学段'}”设计：小学高年级/初中可导入—新授—练习—小结并分层作业；高中/大学成人以案例、讨论、项目实践为主；不得出现“通用学科”“通用年级”“本节课课题”等占位词。`;
+      })() : '';
       const prompt = `请根据下面这个个人自定义模块，输出严格 JSON（只返回 JSON 本体，不要其他文字）。
-模块名称：${cm.name}；类别：${plan.category}；用户需求：${plan.userGoal || cm.name}；本地已有方案：${JSON.stringify({ conclusion: plan.conclusion, tasks: plan.tasks, safetyTips: plan.safetyTips })}${sceneInfo}
+模块名称：${cm.name}；类别：${plan.category}；职业：${cm.occupationId || state.occupationId || ''}；用户需求：${plan.userGoal || cm.name}；本地已有方案：${JSON.stringify({ conclusion: plan.conclusion, tasks: plan.tasks, safetyTips: plan.safetyTips })}${sceneInfo}${lessonRule}
 JSON 格式：
 {"conclusion":"一句话结论","reasons":["为什么这样推荐，引用用户需求"],"tasks":[{"title":"","desc":"","amountOrDuration":"15分钟/8次/每天1次","tips":"","alternatives":[""]}],"safetyTips":["..."],"alternatives":[{"title":"","desc":"","tips":[{"title":"","durationOrAmount":"","keyPoint":""}]}],"metrics":{"items":[{"label":"","value":""}]},"library":[{"category":"","title":"","desc":""}]}
-要求：tasks 3~4 条、reasons 2~4 条、safetyTips 至少 1 条、内容具体可执行、有安全边界，文案精准到对象。`;
+要求：tasks 3~6 条、reasons 2~4 条、safetyTips 至少 1 条、内容具体可执行、有安全边界，文案精准到对象；严禁编造实时论文/法条/判例信息。`;
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.apiKey },
@@ -1294,6 +1306,11 @@ JSON 格式：
       const m = content.match(/\{[\s\S]*\}/);
       const obj = JSON.parse(m ? m[0] : content);
       if (!Array.isArray(obj.tasks) || !obj.tasks.length) throw new Error('返回格式不完整');
+      if (isLesson) {
+        const txt = JSON.stringify(obj);
+        if (/45\s*分钟/.test(txt) && /幼儿园|学前|小班|中班|大班/.test(String((cm.moduleInputs || {}).grade || ''))) throw new Error('学段约束不满足');
+        if (/自学教材|书面刷题|通用学科|通用年级|本节课课题|易混点与实际应用/.test(txt)) throw new Error('学段约束不满足');
+      }
       const merged = Object.assign({}, plan, {
         conclusion: String(obj.conclusion || plan.conclusion),
         cardConclusion: String(obj.conclusion || plan.conclusion),
@@ -1372,11 +1389,47 @@ JSON 格式：
     return true;
   }
 
-  /* 职业预置模块（非检索类）：用户输入需求后按规则更新推荐方案，保留职业属性与历史记录 */
+  /* 职业预置模块（非检索类）：先解析对象/场景/约束，再调用职业生成器；保留职业属性与历史记录 */
   function applyOccupationPresetGoal(cm, goalText) {
     const plan = ensureCustomPlan(cm);
     const g = String(goalText || '').trim();
     const occ = cm.occupationId || state.occupationId || 'office';
+    const hadLookup = !!plan.lookup;
+
+    // 有输入槽位的职业模块（备课助手/课堂管理/备考/案件/文书/科研/日程/周报）：解析自然语言 → 结构化 inputs → 生成
+    if (cm.presetId && typeof D.goalToOccupationInputs === 'function') {
+      const parsed = D.goalToOccupationInputs(occ, cm.presetId, g, cm.moduleInputs || {});
+      const res = D.generateOccupationModulePlan(occ, cm.presetId, parsed);
+      if (res && res.plan) {
+        const np = res.plan;
+        np.lookup = plan.lookup || np.lookup;
+        np.icon = plan.icon || np.icon;
+        np.color = plan.color || np.color;
+        np.occupationId = occ;
+        np.presetId = cm.presetId;
+        np.subtitle = cm.subtitle || plan.subtitle || np.subtitle;
+        np.altIndex = 0;
+        cm.plan = np;
+        cm.moduleInputs = res.inputs;
+        cm.goalInput = g;
+        cm.category = np.category || cm.category;
+        const kw = String(res.inputs.topic || res.inputs.keyword || res.inputs.direction || '').trim();
+        if (hadLookup && kw) {
+          cm.lookupKeyword = kw;
+          cm.lookupKeywords = Array.isArray(cm.lookupKeywords) ? cm.lookupKeywords : [];
+          if (!cm.lookupKeywords.some(x => (typeof x === 'string' ? x : x.text) === kw)) cm.lookupKeywords.unshift({ text: kw, at: D.todayKey() });
+        }
+        D.saveState(state);
+        renderModalContent();
+        renderAll();
+        toast(`已按需求生成「${cm.name}」方案 ✅`);
+        // 已配置 DeepSeek 时调用一次增强（严格 JSON，成功后缓存到本地方案；失败自动保留本地方案）
+        if (state.aiConfig && state.aiConfig.mode === 'cloud' && state.aiConfig.apiKey) enhanceCustomPlanWithAI(cm);
+        return;
+      }
+    }
+
+    // 无槽位生成器的职业模块（如嗓音久站护理、专注等）：保留规则化兜底，避免通用空话
     plan.userGoal = g;
     cm.goalInput = g;
     let conclusion = '';
@@ -1398,24 +1451,27 @@ JSON 格式：
     } else if ((occ === 'office' || occ === 'freelance' || occ === 'researcher' || occ === 'student') && /专注|拖延|效率|写不进去/.test(g)) {
       conclusion = `按你的需求「${g}」：手机拿远，先做一个 25 分钟专注块，只做一件事`;
     } else {
-      conclusion = `按你的需求「${g}」：今天先从下面任务里最小的一步开始`;
+      const firstTask = (Array.isArray(plan.tasks) && plan.tasks[0] && plan.tasks[0].title) || cm.name;
+      conclusion = `按你的需求「${g}」：结合「${cm.name}」，今天先完成「${firstTask}」，做完在下方记录一句感受`;
     }
-    plan.conclusion = conclusion;
-    plan.cardConclusion = conclusion;
-    plan.reasons = [
-      `你提到「${g}」，已按「${plan.category || cm.name}」方向更新推荐方案`,
-      ...(Array.isArray(plan.reasons) ? plan.reasons.slice(1) : []),
-    ];
-    if (plan.reasons.length < 2) plan.reasons.push('方案已结合你的职业特点调整，可随时继续修改目标');
-    if (newTasks) {
-      plan.tasks = newTasks.map(t => Object.assign({ desc: '', tips: '', alternatives: [] }, t));
-      plan.dailyTips = plan.tasks.map(t => ({ title: t.title, durationOrAmount: t.amountOrDuration, keyPoint: t.tips || t.desc }));
+    if (conclusion) {
+      plan.conclusion = conclusion;
+      plan.cardConclusion = conclusion;
+      plan.reasons = [
+        `你提到「${g}」，已按「${plan.category || cm.name}」方向更新推荐方案`,
+        ...(Array.isArray(plan.reasons) ? plan.reasons.slice(1) : []),
+      ];
+      if (plan.reasons.length < 2) plan.reasons.push('方案已结合你的职业特点调整，可随时继续修改目标');
+      if (newTasks) {
+        plan.tasks = newTasks.map(t => Object.assign({ desc: '', tips: '', alternatives: [] }, t));
+        plan.dailyTips = plan.tasks.map(t => ({ title: t.title, durationOrAmount: t.amountOrDuration, keyPoint: t.tips || t.desc }));
+      }
+      plan.updatedAt = new Date().toISOString();
+      D.saveState(state);
+      renderModalContent();
+      renderAll();
+      toast(`已按你的需求更新「${cm.name}」方案 ✅`);
     }
-    plan.updatedAt = new Date().toISOString();
-    D.saveState(state);
-    renderModalContent();
-    renderAll();
-    toast(`已按你的需求更新「${cm.name}」方案 ✅`);
   }
 
   /* 检索类模块：可选的 AI 摘要（用户点击才调用一次，结果缓存并标注时间/核验提示；失败保留本地） */
@@ -3079,7 +3135,7 @@ JSON 格式：
         <div class="detail-section" style="padding-bottom:10px;">
           <label class="field-label">你的具体想法 / 目标（随便写，按需求重新生成方案）</label>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <input class="glass-input" id="custom-goal-input" style="flex:1;min-width:160px;" value="${esc(goalVal)}" />
+            <input class="glass-input" id="custom-goal-input" style="flex:1;min-width:160px;" value="${esc(goalVal)}" placeholder="${esc(cm.presetId === 'prepare_lesson' ? '如：幼儿园 让孩子们了解数字简单加法 / 初二 物理 浮力 45分钟' : '如：减脂餐 乳糖不耐 / 旅游成都3天 / 两周后交综述')}" />
             <button type="button" class="glass-btn accent" data-action="custom-generate-from-goal" data-cmid="${cm.id}">✨ 按需求生成方案</button>
           </div>
         </div>
@@ -4034,6 +4090,7 @@ JSON 格式：
               D.saveState(state);
               renderModalContent(); renderAll();
               toast(`已按你的输入生成「${cm.name}」方案 ✅`);
+              if (state.aiConfig && state.aiConfig.mode === 'cloud' && state.aiConfig.apiKey) enhanceCustomPlanWithAI(cm);
             } else {
               toast('该模块暂不支持输入生成，已保留默认方案');
             }
@@ -4117,8 +4174,34 @@ JSON 格式：
           if (!goalText) { toast('先输入你的想法或目标，比如「减脂餐 乳糖不耐」「旅游成都3天」「练肩」'); return; }
           const plan0 = ensureCustomPlan(cm);
           const keepIcon = cm.icon || plan0.icon, keepColor = cm.color || plan0.color;
-          // 检索类职业模块：提取关键词，更新检索计划（不替换 lookup 元数据）
+          // 检索类职业模块：先解析对象/场景/约束（主题/关键词/截止时间/类型），再更新检索计划（保留 lookup 元数据）
           if (plan0.lookup) {
+            const occId = cm.occupationId || plan0.occupationId || state.occupationId || '';
+            if (cm.presetId && occId && typeof D.goalToOccupationInputs === 'function') {
+              const parsed = D.goalToOccupationInputs(occId, cm.presetId, goalText, cm.moduleInputs || {});
+              const res = D.generateOccupationModulePlan(occId, cm.presetId, parsed);
+              if (res && res.plan) {
+                const np = res.plan;
+                np.lookup = plan0.lookup;
+                np.icon = cm.icon || plan0.icon || np.icon;
+                np.color = cm.color || plan0.color || np.color;
+                np.occupationId = occId;
+                np.presetId = cm.presetId;
+                np.subtitle = cm.subtitle || plan0.subtitle || np.subtitle;
+                cm.plan = np; cm.moduleInputs = res.inputs; cm.goalInput = goalText; cm.category = np.category || cm.category;
+                const kw = String(res.inputs.topic || res.inputs.keyword || res.inputs.direction || extractLookupKeyword(goalText)).trim();
+                if (kw) {
+                  cm.lookupKeyword = kw;
+                  cm.lookupKeywords = Array.isArray(cm.lookupKeywords) ? cm.lookupKeywords : [];
+                  if (!cm.lookupKeywords.some(x => (typeof x === 'string' ? x : x.text) === kw)) cm.lookupKeywords.unshift({ text: kw, at: D.todayKey() });
+                }
+                D.saveState(state);
+                renderModalContent(); renderAll();
+                toast(`已按需求更新检索计划（关键词「${kw}」）✅`);
+                if (state.aiConfig && state.aiConfig.mode === 'cloud' && state.aiConfig.apiKey) enhanceCustomPlanWithAI(cm);
+                return;
+              }
+            }
             const kw = extractLookupKeyword(goalText);
             if (patchLookupPlanWithKeyword(cm, kw, goalText)) {
               cm.goalInput = goalText;

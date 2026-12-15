@@ -4282,63 +4282,263 @@
     return String(v === undefined || v === null || v === '' ? dflt : v).trim();
   }
 
-  // —— 老师：备课助手（样板） ——
+  // —— 老师：备课助手（样板：先解析学段/学科/课题/时长，再按学段规则生成） ——
+  function parseLessonGrade(raw) {
+    const t = String(raw || '');
+    if (/幼儿园|学前|宝宝|托班|幼儿/.test(t)) {
+      const m = t.match(/小班|中班|大班/);
+      return { band: 'kindergarten', classLabel: '幼儿园' + (m ? m[0] : '中班'), defaultMinutes: 15, maxMinutes: 25 };
+    }
+    if (/小学|低年级|高年级|[一二三四五六]年级/.test(t)) {
+      if (/低年级|[一二]年级|1、2年级/.test(t)) {
+        let label = (t.match(/[一二]年级|小学低年级|低年级/) || ['小学低年级'])[0];
+        if (/小学/.test(t) && /^[一二]年级$/.test(label)) label = '小学' + label;
+        return { band: 'lowerPrimary', classLabel: label, defaultMinutes: 25, maxMinutes: 35 };
+      }
+      let label = (t.match(/[三四五六]年级|小学高年级|高年级/) || ['小学高年级'])[0];
+      if (/小学/.test(t) && /^[三四五六]年级$/.test(label)) label = '小学' + label;
+      return { band: 'upperPrimary', classLabel: label, defaultMinutes: 40, maxMinutes: 60 };
+    }
+    if (/初中|初[一二三]|[七八九]年级/.test(t)) return { band: 'middle', classLabel: (t.match(/初[一二三]|[七八九]年级|初中/) || ['初中'])[0], defaultMinutes: 40, maxMinutes: 60 };
+    if (/高中|高[一二三]/.test(t)) return { band: 'high', classLabel: (t.match(/高[一二三]|高中/) || ['高中'])[0], defaultMinutes: 45, maxMinutes: 90 };
+    if (/大学|高校|成人|考研|本科|专科|职业/.test(t)) return { band: 'adult', classLabel: (t.match(/大学|高校|成人|考研|本科|专科/) || ['大学/成人'])[0], defaultMinutes: 45, maxMinutes: 90 };
+    return null;
+  }
+
+  const LESSON_BANNED = /通用学科|通用年级|本节课课题|易混点与实际应用|初中\/通用年级/;
+
+  // 从自然语言/表单混合解析出结构化备课输入；信息不足时给具体合理默认并记录说明
+  function parseLessonInputs(goalText, baseInputs) {
+    const text = String(goalText || '').trim();
+    const base = baseInputs || {};
+    const gGoal = parseLessonGrade(text);
+    const gBase = parseLessonGrade(base.grade || '');
+    const g = gGoal || gBase || { band: 'upperPrimary', classLabel: '小学高年级', defaultMinutes: 40, maxMinutes: 60 };
+    const notes = [];
+    const grade = (gGoal ? g.classLabel : (base.grade && !LESSON_BANNED.test(base.grade) ? base.grade : (g.classLabel || '小学高年级')));
+    if (!gGoal && !gBase) notes.push(`未填写学段，已按${grade}默认`);
+
+    // 学科
+    let subject = base.subject && !LESSON_BANNED.test(base.subject) ? base.subject.trim() : '';
+    if (!subject) {
+      const sm = (text + ' ' + (base.topic || '')).match(/数学|语文|英语|物理|化学|生物|历史|地理|科学|美术|音乐|体育|编程|信息技术|道德与法治|语言/);
+      if (sm) subject = sm[0];
+      else if (/加法|减法|数字|数数|数量|形状|图形|计算|数|算式/.test(text + ' ' + (base.topic || ''))) subject = '数学';
+      else if (/绘本|故事|拼音|识字|阅读|儿歌/.test(text + ' ' + (base.topic || ''))) subject = '语言';
+      else if (/颜色|画画|手工|涂色/.test(text + ' ' + (base.topic || ''))) subject = '美术';
+      else subject = g.band === 'kindergarten' ? '数学' : '综合实践';
+    }
+
+    // 课题：优先从自然语言中提取，其次使用表单里非占位的 topic
+    let topic = '';
+    const extractTopic = (src) => {
+      let x = String(src || '');
+      x = x.replace(/\d+\s*(分钟|min)/gi, ' ');
+      x = x.replace(/幼儿园|学前|小班|中班|大班|小学低年级|小学高年级|低年级|高年级|小学|[一二三四五六]年级|初[一二三]|高[一二三]|初中|高中|大学|成人|职业|综合实践/g, ' ');
+      x = x.replace(/让孩子们|让孩子|让小朋友|让同学们|帮助学生|了解|认识|学习|学会|掌握|理解|教会|怎么讲|怎么教|怎么上|如何讲|如何教|如何上|请|帮我|给|一堂课|一节课|备课|上课|教学|分钟/g, ' ');
+      x = x.replace(/^[的了关于讲教\s，。,.、:：]+|[的了关于讲教\s，。,.、:：]+$/g, '').trim();
+      return x.replace(/\s+/g, ' ').trim();
+    };
+    if (text) topic = extractTopic(text);
+    if (topic && subject) {
+      const subjTokens = [subject, '综合实践'].concat((subject.match(/数学|语文|英语|物理|化学|生物|历史|地理|科学|美术|音乐|体育|编程|信息技术|道德与法治|语言/g) || []));
+      subjTokens.forEach(w => { if (w) topic = topic.replace(new RegExp(w, 'g'), ' '); });
+      topic = topic.replace(/^[\s，。,.、:：的]+|[\s，。,.、:：的]+$/g, '').replace(/\s+/g, ' ').trim();
+    }
+    if (!topic && base.topic && !LESSON_BANNED.test(base.topic)) topic = String(base.topic).trim();
+    if (!topic) {
+      const defMap = { kindergarten: '数字简单加法', lowerPrimary: '20以内加减法', upperPrimary: '生活中的数学问题', middle: '勾股定理', high: '函数与图象', adult: '案例分析' };
+      topic = defMap[g.band] || '生活中的数学问题';
+      notes.push(`未填写课题，已按示例课题「${topic}」生成`);
+    }
+
+    // 时长：显式填写优先，但受学段硬约束；未填按时学段默认
+    let explicit = null;
+    const mm = (text + ' ' + (base.minutes || '')).match(/(\d{1,3})\s*(分钟|min)/i);
+    if (mm) explicit = parseInt(mm[1], 10);
+    else if (base.minutes && !Number.isNaN(parseInt(base.minutes, 10))) explicit = parseInt(base.minutes, 10);
+    let minutes = explicit || g.defaultMinutes;
+    if (explicit && explicit > g.maxMinutes) { minutes = g.maxMinutes; notes.push(`${g.classLabel}单节建议不超过 ${g.maxMinutes} 分钟，已调整为 ${minutes} 分钟`); }
+    if (!explicit) notes.push(`未填写时长，已按${g.classLabel}默认 ${minutes} 分钟`);
+
+    // 教学方法：幼儿园强制游戏化实物
+    let method = base.method && !/通用/.test(base.method) ? base.method : '';
+    if (g.band === 'kindergarten') method = '游戏化实物';
+    else if (!method) method = (g.band === 'high' || g.band === 'adult') ? '案例讨论' : '讲练结合';
+
+    const level = String(base.level || '').trim();
+    return { grade, subject, topic, minutes: String(minutes), method, level, notes };
+  }
+
+  function distributeMinutes(total, n) {
+    const base = Math.max(3, Math.floor(total / n));
+    const arr = new Array(n).fill(base);
+    let rem = total - base * n;
+    for (let i = 0; rem > 0 && i < n; i++) { arr[i]++; rem--; }
+    return arr;
+  }
+
   function buildLessonPlan(inputs) {
-    const grade = occVal(inputs, 'grade', '初中/通用年级');
-    const subject = occVal(inputs, 'subject', '通用学科');
-    const topic = occVal(inputs, 'topic', '本节课课题');
-    const minutes = Math.max(20, Math.min(90, parseInt(occVal(inputs, 'minutes', '45'), 10) || 45));
-    const method = occVal(inputs, 'method', '讲练结合');
-    const level = occVal(inputs, 'level', '');
-    const tIntro = Math.max(3, Math.round(minutes * 0.11));
-    const tNew = Math.max(8, Math.round(minutes * 0.33));
-    const tInteract = Math.max(5, Math.round(minutes * 0.18));
-    const tPractice = Math.max(8, Math.round(minutes * 0.22));
-    const tSummary = Math.max(3, minutes - tIntro - tNew - tInteract - tPractice);
+    const norm = parseLessonInputs('', inputs);
+    const grade = norm.grade, subject = norm.subject, topic = norm.topic;
+    const minutes = Math.max(10, parseInt(norm.minutes, 10) || 40);
+    const level = norm.level;
+    const g = parseLessonGrade(grade) || { band: 'upperPrimary', classLabel: grade };
+    const band = g.band;
+    const notesLine = norm.notes && norm.notes.length ? norm.notes.join('；') : '';
+
+    if (band === 'kindergarten') {
+      const seg = distributeMinutes(minutes, 5);
+      const gradeLabel = grade;
+      const tasks = [
+        { title: `故事导入（${seg[0]} 分钟）`, desc: `小兔有 2 根胡萝卜，妈妈又给 3 根，一共几根？请孩子用积木摆出来（围绕「${topic}」）`, amountOrDuration: `${seg[0]} 分钟`, tips: '用手偶/图片/积木讲故事，让孩子先动手摆', alternatives: ['用水果卡片讲故事'] },
+        { title: `实物操作（${seg[1]} 分钟）`, desc: '每人拿 3 个积木，再加 2 个，数一数合起来是几个；引导说“3 和 2 合起来是 5”', amountOrDuration: `${seg[1]} 分钟`, tips: '手口一致点数，不要求写抽象算式', alternatives: ['用手指或水果卡片点数'] },
+        { title: `游戏闯关（${seg[2]} 分钟）`, desc: '“买卖小超市”或“喂小动物”：抽数量卡片摆出相应数量并说出总数', amountOrDuration: `${seg[2]} 分钟`, tips: '孩子轮流当小老板/饲养员，人人参与', alternatives: ['“分水果”游戏：把两堆水果合起来数'] },
+        { title: `手指谣 / 儿歌（${seg[3]} 分钟）`, desc: '边做手指动作边念加法儿歌，巩固“合起来”', amountOrDuration: `${seg[3]} 分钟`, tips: '注意力分散就切律动/换个游戏', alternatives: ['唱数数歌 + 拍手节奏'] },
+        { title: `回顾与亲子任务（${seg[4]} 分钟）`, desc: '请孩子找家里 2 样东西合起来数一数；回家和家长玩分水果游戏', amountOrDuration: `${seg[4]} 分钟`, tips: '亲子小游戏，不布置书面题', alternatives: ['和爸爸妈妈玩“合起来是几”手指游戏'] },
+      ];
+      return {
+        category: '备课助手',
+        conclusion: `${gradeLabel}·${topic}（${minutes} 分钟游戏化）`,
+        cardConclusion: `${gradeLabel}·${topic}（${minutes} 分钟游戏化）`,
+        cardReason: `按「${gradeLabel} · ${subject} · ${topic} · ${minutes} 分钟」生成游戏化、实物化活动；不要求写抽象算式`,
+        reasons: [
+          `已识别为「${gradeLabel} · ${subject} · ${topic} · ${minutes} 分钟」`,
+          `按学前特点：${minutes} 分钟拆成 5 个短环节（每环节 3~5 分钟），游戏化 + 实物操作 + 律动`,
+          '教具：积木 / 水果卡片 / 手指 / 小篮子 / 数量卡片；关键提问：原来有几个？又来了几个？合起来一共几个？你怎么数的？',
+          notesLine || '已按幼儿园中班 / 15 分钟默认规则生成',
+        ],
+        tasks, dailyTips: tasks.slice(0, 3).map(t => ({ title: t.title, durationOrAmount: t.amountOrDuration, keyPoint: t.tips })),
+        safetyTips: [
+          '单环节不超过 5 分钟，孩子注意力分散就切律动/换个游戏',
+          '不抢跑抽象符号、不布置书面练习；教具小物件注意避免幼儿误吞',
+          '用嗓保护：放慢语速、多喝温水，讲故事时可用手偶减轻连续说话负担',
+        ],
+        details: [
+          { heading: '🎯 教学目标与教具', items: [`目标：在实物操作中理解“合起来”就是加法，能手口一致点数 5 以内/10 以内数量（${topic}）；不要求写抽象算式`, '教具：积木 / 水果卡片 / 手指 / 小篮子 / 数量卡片', `学段：${gradeLabel}，以游戏和动手操作为主`] },
+          { heading: `⏱ 活动流程（共 ${minutes} 分钟）`, items: tasks.map(t => `${t.title}：${t.desc}`) },
+          { heading: '❓ 关键提问', items: ['原来有几个？', '又来了几个？', '合起来一共几个？', '你怎么数的？'] },
+          { heading: '🎲 游戏与亲子任务', items: ['游戏：买卖小超市 / 喂小动物 / 分水果', '亲子小游戏：找家里 2 样东西合起来数一数', '不布置书面题，回家和家长玩分水果游戏'] },
+          { heading: '⚠️ 注意事项', items: ['不抢跑抽象符号、不做大量抽象算式训练，不布置书面练习', '单环节不超过 5 分钟，注意力分散就切律动', '用嗓保护与教具安全'] },
+        ],
+        alternatives: [
+          { title: '积木版', desc: '全程用积木摆一摆、合起来数一数', tips: [{ title: '积木摆一摆', durationOrAmount: `${minutes} 分钟`, keyPoint: '拿 3 块再加 2 块，数一数合起来' }] },
+          { title: '故事版', desc: '用小动物故事串起 5 个环节', tips: [{ title: '小兔故事', durationOrAmount: `${minutes} 分钟`, keyPoint: '小兔有 2 根胡萝卜，又得到 3 根' }] },
+          { title: '手指谣版', desc: '用手指和儿歌理解“合起来”', tips: [{ title: '手指谣', durationOrAmount: `${minutes} 分钟`, keyPoint: '边做动作边念儿歌' }] },
+        ],
+        metrics: { items: [{ label: '学段', value: gradeLabel }, { label: '总时长', value: `${minutes} 分钟` }, { label: '环节', value: '5 个短环节' }], dailyTarget: 5, unit: '个环节', track: 'tasks' },
+        recordFields: { placeholder: `如：完成${gradeLabel}《${topic}》${minutes} 分钟游戏活动，孩子们…` },
+        userGoal: `${gradeLabel} ${subject} ${topic}`,
+      };
+    }
+
+    if (band === 'lowerPrimary') {
+      const seg = distributeMinutes(minutes, 4);
+      const tasks = [
+        { title: `情境导入（${seg[0]} 分钟）`, desc: `用具体情境/图片引出《${topic}》：例如分糖果、排队、分水果，请学生说一说发现了什么`, amountOrDuration: `${seg[0]} 分钟`, tips: '贴近生活的具体情境，鼓励学生口头表达', alternatives: ['用小故事导入'] },
+        { title: `动手操作（${seg[1]} 分钟）`, desc: `用小棒/卡片/实物摆一摆《${topic}》，边摆边说自己的做法`, amountOrDuration: `${seg[1]} 分钟`, tips: '少书面，多动手和口头表达', alternatives: ['同桌互相摆一摆、说一说'] },
+        { title: `口头表达 / 小游戏（${seg[2]} 分钟）`, desc: '同桌互说思路或小游戏抢答，用口头方式检验理解', amountOrDuration: `${seg[2]} 分钟`, tips: '让学生说“我是怎么想的”', alternatives: ['小组比赛说算式/说思路'] },
+        { title: `小结与亲子任务（${seg[3]} 分钟）`, desc: '用 1 个问题回顾要点，布置口头/亲子小任务（找生活中的例子）', amountOrDuration: `${seg[3]} 分钟`, tips: '作业以口头和生活实践为主，少书面', alternatives: ['回家和爸爸妈妈说一说今天学到的'] },
+      ];
+      return {
+        category: '备课助手',
+        conclusion: `${grade}·${subject}《${topic}》（${minutes} 分钟 · 情境动手 + 口头表达）`,
+        cardConclusion: `${grade}·${subject}《${topic}》（${minutes} 分钟 · 情境动手 + 口头表达）`,
+        cardReason: `按「${grade} · ${subject} · ${topic} · ${minutes} 分钟」生成低年级方案：具体情境 + 动手 + 口头表达，少书面`,
+        reasons: [`已识别为「${grade} · ${subject} · 《${topic}》 · ${minutes} 分钟」`, '小学低年级：具体情境 + 动手操作 + 口头表达，少书面练习', notesLine || '已按小学低年级默认 25 分钟生成'],
+        tasks, dailyTips: tasks.slice(0, 3).map(t => ({ title: t.title, durationOrAmount: t.amountOrDuration, keyPoint: t.tips })),
+        safetyTips: ['少布置书面练习，以动手和口头表达为主', '用嗓保护：放慢语速、多喝温水；小教具注意安全', '关注每个孩子是否参与，及时鼓励'],
+        details: [
+          { heading: `🎯 教学目标（${topic}）`, items: [`理解《${topic}》的基本含义，能用实物或图画表示`, `能用自己的话说一说思考过程`, `在动手操作中体验数学/学科乐趣`] },
+          { heading: `⏱ 课堂流程（共 ${minutes} 分钟）`, items: tasks.map(t => `${t.title}：${t.desc}`) },
+          { heading: '❓ 关键提问与例子', items: [`生活中哪里见过和《${topic}》有关的事？`, '你是怎么想的？能说给大家听吗？', '还有别的方法吗？'] },
+          { heading: '⚠️ 注意事项', items: ['少书面练习，以具体情境和动手操作为主', '提问后给学生思考时间，多鼓励口头表达', '作业以亲子小任务/口头练习为主'] },
+        ],
+        alternatives: [
+          { title: '故事版', desc: '用一个完整小故事串起 4 个环节。', tips: [{ title: '故事串环节', durationOrAmount: `${minutes} 分钟`, keyPoint: '故事角色带动学生动手操作' }] },
+          { title: '卡片游戏版', desc: '用数字/图片卡片玩配对、接龙小游戏。', tips: [{ title: '卡片接龙', durationOrAmount: `${minutes} 分钟`, keyPoint: '抽卡片摆一摆、说一说' }] },
+        ],
+        metrics: { items: [{ label: '学段', value: grade }, { label: '总时长', value: `${minutes} 分钟` }, { label: '环节', value: '4 个环节' }], dailyTarget: 4, unit: '个环节', track: 'tasks' },
+        recordFields: { placeholder: `如：完成${grade}《${topic}》${minutes} 分钟教学，学生…` },
+        userGoal: `${grade} ${subject} ${topic}`,
+      };
+    }
+
+    if (band === 'high' || band === 'adult') {
+      const seg = distributeMinutes(minutes, 5);
+      const tasks = [
+        { title: `案例/问题导入（${seg[0]} 分钟）`, desc: `用一个真实案例或问题情境引入《${topic}》，提出本节要解决的核心问题`, amountOrDuration: `${seg[0]} 分钟`, tips: '案例贴近学科或行业实际', alternatives: ['用一段短视频/新闻案例导入'] },
+        { title: `核心讲解与讨论（${seg[1]} 分钟）`, desc: `讲解《${topic}》的核心框架，结合${subject}方法组织提问或讨论`, amountOrDuration: `${seg[1]} 分钟`, tips: '少灌输，多让学生分析', alternatives: ['先小组讨论再总结'] },
+        { title: `案例研讨 / 小组任务（${seg[2]} 分钟）`, desc: `围绕《${topic}》给出研讨问题或小组任务，学生分组讨论并汇报`, amountOrDuration: `${seg[2]} 分钟`, tips: '每组输出 1 个观点/方案', alternatives: ['改为个人思考 + 全班分享'] },
+        { title: `练习 / 项目实践（${seg[3]} 分钟）`, desc: '完成一道综合任务或项目小练习，检验对核心方法的掌握', amountOrDuration: `${seg[3]} 分钟`, tips: '任务尽量接近真实应用', alternatives: ['布置课堂小测 + 讨论订正'] },
+        { title: `总结与拓展（${seg[4]} 分钟）`, desc: '回顾核心结论，布置拓展任务/阅读或项目作业', amountOrDuration: `${seg[4]} 分钟`, tips: '拓展任务分层：必做 + 选做', alternatives: ['让学生用一句话总结'] },
+      ];
+      return {
+        category: '备课助手',
+        conclusion: `${grade}·${subject}《${topic}》（${minutes} 分钟 · 案例讨论/项目实践）`,
+        cardConclusion: `${grade}·${subject}《${topic}》（${minutes} 分钟 · 案例讨论/项目实践）`,
+        cardReason: `按「${grade} · ${subject} · ${topic} · ${minutes} 分钟」生成以案例、研讨、项目实践为主的方案`,
+        reasons: [`已识别为「${grade} · ${subject} · 《${topic}》 · ${minutes} 分钟」`, '高中/大学成人：案例 + 讨论 + 项目实践为主，减少单向灌输', notesLine || '已按高中/大学默认 45 分钟生成'],
+        tasks, dailyTips: tasks.slice(0, 3).map(t => ({ title: t.title, durationOrAmount: t.amountOrDuration, keyPoint: t.tips })),
+        safetyTips: ['用嗓保护：讲课时放慢语速、多喝温水；避免连续单向讲授', '案例讨论注意尊重不同观点，涉及个人信息注意脱敏', '作业量遵循学校规定'],
+        details: [
+          { heading: `🎯 教学目标（${topic}）`, items: [`理解并应用《${topic}》的核心框架与方法`, `能通过案例或项目分析具体问题`, `培养批判性思维与团队协作`] },
+          { heading: `⏱ 课堂流程（共 ${minutes} 分钟）`, items: tasks.map(t => `${t.title}：${t.desc}`) },
+          { heading: '❓ 关键提问与讨论题', items: [`案例中最关键的问题是什么？`, `如何用《${topic}》的方法分析？`, '还有哪些替代方案？各自的利弊？'] },
+          { heading: '📝 练习与拓展', items: ['课堂综合任务 1 个（个人/小组）', '必做：巩固核心方法的任务', '选做/拓展：阅读、案例或项目任务'] },
+          { heading: '⚠️ 注意事项', items: ['减少单向灌输，每 10~15 分钟安排一次讨论/提问', '讨论后及时总结，明确关键结论', '案例材料注意版权与脱敏'] },
+        ],
+        alternatives: [
+          { title: '案例研讨版', desc: '以一个案例贯穿整节课，学生分组讨论汇报。', tips: [{ title: '案例研讨会', durationOrAmount: `${minutes} 分钟`, keyPoint: '分组讨论 + 汇报 + 点评' }] },
+          { title: '项目实践版', desc: '以小组完成一个小项目/任务为主线。', tips: [{ title: '项目任务', durationOrAmount: `${minutes} 分钟`, keyPoint: '明确产出物与汇报时间' }] },
+        ],
+        metrics: { items: [{ label: '学段', value: grade }, { label: '总时长', value: `${minutes} 分钟` }, { label: '环节', value: '5 个环节' }], dailyTarget: 5, unit: '个环节', track: 'tasks' },
+        recordFields: { placeholder: `如：完成${grade}《${topic}》${minutes} 分钟案例讨论课，学生…` },
+        userGoal: `${grade} ${subject} ${topic}`,
+      };
+    }
+
+    // 小学高年级 / 初中：保留熟悉的「导入-新授-互动-练习-小结」流程
+    const seg = distributeMinutes(minutes, 5);
+    const tIntro = seg[0], tNew = seg[1], tInteract = seg[2], tPractice = seg[3], tSummary = seg[4];
+    const method = norm.method || '讲练结合';
     const isReview = /复习/.test(method);
     const isInquiry = /探究|小组/.test(method);
+    const gradeLabel = grade;
+    const tasks = [
+      { title: `导入（${tIntro} 分钟）`, desc: `用生活情境或旧知引出《${topic}》：抛出 1 个问题让学生猜一猜/举例子`, amountOrDuration: `${tIntro} 分钟`, tips: '情境贴近学生生活，快速聚焦本课核心问题', alternatives: ['用旧知复习 2 分钟直接导入'] },
+      { title: `新授（${tNew} 分钟）`, desc: `讲清《${topic}》的核心概念/方法，板书或 PPT 呈现关键步骤与易错点`, amountOrDuration: `${tNew} 分钟`, tips: `围绕重难点展开；${isInquiry ? '留 3 分钟让学生先尝试' : '每讲一个要点停下来确认理解'}`, alternatives: ['先让学生带着 2 个问题翻看书本 3~5 分钟再讲'] },
+      { title: `互动（${tInteract} 分钟）`, desc: '抛出 2~3 个关键提问或例题，同桌讨论/上台演示', amountOrDuration: `${tInteract} 分钟`, tips: '先提问后点名，给学生 30 秒思考时间', alternatives: ['小组抢答或举手回答'] },
+      { title: `练习（${tPractice} 分钟）`, desc: `围绕《${topic}》课堂练习：基础题 2 道 + 提升题 1 道，当堂巡视反馈`, amountOrDuration: `${tPractice} 分钟`, tips: '先独立完成，再同桌互查', alternatives: ['只做基础题 2 道，提升题留课后'] },
+      { title: `小结与分层作业（${tSummary} 分钟）`, desc: '用 1 个问题带学生回顾要点，布置必做+选做分层作业', amountOrDuration: `${tSummary} 分钟`, tips: '作业分必做/选做两层，量符合学校规定', alternatives: ['让学生用一句话总结收获'] },
+    ];
     return {
       category: '备课助手',
-      conclusion: `${grade}${subject}《${topic}》${minutes} 分钟 · ${method}：导入 ${tIntro}′ → 新授 ${tNew}′ → 互动 ${tInteract}′ → 练习 ${tPractice}′ → 小结 ${tSummary}′`,
-      cardConclusion: `${grade}${subject}《${topic}》${minutes} 分钟 · ${method}：导入 ${tIntro}′ → 新授 ${tNew}′ → 互动 ${tInteract}′ → 练习 ${tPractice}′ → 小结 ${tSummary}′`,
-      cardReason: `按你填写的「${grade}·${subject}·${topic}·${minutes}分钟·${method}」生成可执行的课堂流程、提问、练习与分层作业`,
+      conclusion: `${gradeLabel}${subject}《${topic}》${minutes} 分钟 · ${method}：导入 ${tIntro}′ → 新授 ${tNew}′ → 互动 ${tInteract}′ → 练习 ${tPractice}′ → 小结 ${tSummary}′`,
+      cardConclusion: `${gradeLabel}${subject}《${topic}》${minutes} 分钟 · ${method}：导入 ${tIntro}′ → 新授 ${tNew}′ → 互动 ${tInteract}′ → 练习 ${tPractice}′ → 小结 ${tSummary}′`,
+      cardReason: `按你填写的「${gradeLabel} · ${subject} · ${topic} · ${minutes} 分钟 · ${method}」生成可执行的课堂流程、提问、练习与分层作业`,
       reasons: [
-        `你提供了「${grade}·${subject}·《${topic}》·${minutes} 分钟·${method}」，已按此生成课堂流程`,
+        `你提供了「${gradeLabel} · ${subject} · 《${topic}》 · ${minutes} 分钟 · ${method}」，已按此生成课堂流程`,
         level ? `已结合学情/分层需求：${level}` : '学情未填写：按中等水平设计，作业分必做/选做两层可自行调整',
-        isReview ? '复习课侧重：以练带讲，快速回顾后聚焦易错点' : isInquiry ? '小组探究侧重：先给任务与问题，再组织讨论汇报' : '讲练结合：先讲清核心，再用关键提问和当堂练习检验理解',
+        notesLine || (isReview ? '复习课侧重：以练带讲，快速回顾后聚焦易错点' : isInquiry ? '小组探究侧重：先给任务与问题，再组织讨论汇报' : '讲练结合：先讲清核心，再用关键提问和当堂练习检验理解'),
       ],
-      tasks: [
-        { title: `导入（${tIntro} 分钟）`, desc: `用生活情境或旧知引出《${topic}》：抛出 1 个问题让学生猜一猜/举例子`, amountOrDuration: `${tIntro} 分钟`, tips: '情境贴近学生生活，快速聚焦本课核心问题', alternatives: ['用旧知复习 2 分钟直接导入'] },
-        { title: `新授（${tNew} 分钟）`, desc: `讲清《${topic}》的核心概念/方法，板书或 PPT 呈现关键步骤与易错点`, amountOrDuration: `${tNew} 分钟`, tips: `围绕重难点展开；${isInquiry ? '留 3 分钟让学生先尝试' : '每讲一个要点停下来确认理解'}`, alternatives: ['先让学生自学教材 5 分钟再讲'] },
-        { title: `互动（${tInteract} 分钟）`, desc: `抛出 2~3 个关键提问或例题，同桌讨论/上台演示`, amountOrDuration: `${tInteract} 分钟`, tips: '先提问后点名，给学生 30 秒思考时间', alternatives: ['小组抢答或举手回答'] },
-        { title: `练习（${tPractice} 分钟）`, desc: '课堂练习：基础题 2 道 + 提升题 1 道，当堂巡视反馈', amountOrDuration: `${tPractice} 分钟`, tips: '先独立完成，再同桌互查', alternatives: ['只做基础题 2 道，提升题留课后'] },
-        { title: `小结与分层作业（${tSummary} 分钟）`, desc: '用 1 个问题带学生回顾要点，布置必做+选做分层作业', amountOrDuration: `${tSummary} 分钟`, tips: '作业分必做/选做两层，量符合学校规定', alternatives: ['让学生用一句话总结收获'] },
-      ],
-      dailyTips: [
-        { title: `导入（${tIntro}′）`, durationOrAmount: `${tIntro} 分钟`, keyPoint: '情境/旧知引出课题' },
-        { title: `新授（${tNew}′）`, durationOrAmount: `${tNew} 分钟`, keyPoint: `讲清《${topic}》重难点` },
-        { title: `互动与练习`, durationOrAmount: `${tInteract + tPractice} 分钟`, keyPoint: '关键提问 + 当堂练习' },
-      ],
-      safetyTips: [
-        '用嗓保护：讲课时放慢语速、多喝温水，需要时用扩音器，避免连续大声讲课',
-        '课堂公平与安全：提问照顾不同水平学生，实验/教具按规范使用',
-        '作业量遵循学校规定，关注学生负担与休息',
-      ],
+      tasks, dailyTips: tasks.slice(0, 3).map(t => ({ title: t.title, durationOrAmount: t.amountOrDuration, keyPoint: t.tips })),
+      safetyTips: ['用嗓保护：讲课时放慢语速、多喝温水，需要时用扩音器，避免连续大声讲课', '课堂公平与安全：提问照顾不同水平学生，实验/教具按规范使用', '作业量遵循学校规定，关注学生负担与休息'],
       details: [
-        { heading: `🎯 教学目标与重难点（${topic}）`, items: [`知识与技能：理解并掌握《${topic}》的核心概念/方法（${subject}·${grade}）`, `过程与方法：通过提问、例题和练习，体验${method}的学习过程`, `重点：${topic}的核心内容；难点：易混点与实际应用${level ? '（分层关注：' + level + '）' : ''}`] },
+        { heading: `🎯 教学目标与重难点（${topic}）`, items: [`知识与技能：理解并掌握《${topic}》的核心概念/方法（${subject} · ${gradeLabel}）`, `过程与方法：通过提问、例题和练习，体验${method}的学习过程`, `重点：${topic}的核心内容；难点：本课易错点与实际问题应用${level ? '（分层关注：' + level + '）' : ''}`] },
         { heading: `⏱ 课堂流程时间分配（共 ${minutes} 分钟）`, items: [`导入 ${tIntro}′ → 新授 ${tNew}′ → 互动 ${tInteract}′ → 练习 ${tPractice}′ → 小结 ${tSummary}′`, '环节之间用 1 个问题或指令过渡', '时间紧时优先保证新授与练习'] },
-        { heading: `❓ 关键提问与例子（针对《${topic}》）`, items: [`导入提问：生活中有哪些现象和《${topic}》有关？`, '核心提问：为什么要这样做？还有别的方法吗？', '例题：1 个基础例子 + 1 个变式，让学生先说思路再动笔'] },
+        { heading: `❓ 关键提问与例子（针对《${topic}》）`, items: [`导入提问：生活中哪些现象和《${topic}》有关？`, '核心提问：为什么要这样做？还有别的方法吗？', '例题：1 个基础例子 + 1 个变式，让学生先说思路再动笔'] },
         { heading: '🖊 板书 / PPT 要点', items: ['标题：课题 + 核心问题', '主板书：3~4 条关键结论/步骤，用箭头标关系', 'PPT：每个环节 1~2 页，少字多图，关键处留白'] },
-        { heading: '📝 课堂练习与分层作业', items: ['课堂练习：基础 2 题 + 提升 1 题，当堂反馈', '必做作业：巩固核心方法 3~5 题', '选做/挑战作业：开放题或生活应用 1 题', level ? '分层建议：' + level : '按基础/提升两层布置'] },
+        { heading: '📝 课堂练习与分层作业', items: [`课堂练习（${topic}）：基础 2 题 + 提升 1 题，当堂反馈`, '必做作业：巩固核心方法 3~5 题', '选做/挑战作业：开放题或生活应用 1 题', level ? '分层建议：' + level : '按基础/提升两层布置'] },
         { heading: '⚠️ 常见误区 / 避坑', items: [`学生只记结论不理解《${topic}》的适用条件`, '一讲到底：每 10~15 分钟让学生动笔或回答一次', '提问后要留思考时间，别自问自答；板书别写太满'] },
       ],
       alternatives: [
-        { title: '先自学后讲', desc: '新授前让学生自学教材 5 分钟，再针对问题讲解。', tips: [{ title: '自学 5 分钟', durationOrAmount: '5 分钟', keyPoint: '带着 2 个问题读教材' }] },
-        { title: '复习课/讲评简化版', desc: '略去导入，以练带讲，聚焦易错点。', tips: [{ title: '以练带讲', durationOrAmount: `${minutes} 分钟`, keyPoint: '先做题再讲评' }] },
+        { title: '先尝试后讲解', desc: '新授前让学生带着 2 个问题尝试 3~5 分钟，再针对问题讲解。', tips: [{ title: '先试后讲', durationOrAmount: '3~5 分钟', keyPoint: '带着 2 个问题尝试，不要求全对' }] },
+        { title: isReview ? '讲评简化版' : '复习课简化版', desc: '略去导入，以练带讲，聚焦易错点。', tips: [{ title: '以练带讲', durationOrAmount: `${minutes} 分钟`, keyPoint: '先做题再讲评，聚焦易错点' }] },
       ],
-      metrics: { items: [{ label: '课时时长', value: `${minutes} 分钟` }, { label: '课堂环节', value: '5 个环节' }, { label: '作业', value: '必做 + 选做' }], dailyTarget: 5, unit: '个环节', track: 'tasks' },
-      recordFields: { placeholder: `如：完成《${topic}》备课（${minutes} 分钟/${method}），课堂效果…` },
-      userGoal: `${grade} ${subject} ${topic} ${method}`,
+      metrics: { items: [{ label: '学段', value: gradeLabel }, { label: '课时时长', value: `${minutes} 分钟` }, { label: '课堂环节', value: '5 个环节' }, { label: '作业', value: '必做 + 选做' }], dailyTarget: 5, unit: '个环节', track: 'tasks' },
+      recordFields: { placeholder: `如：完成${gradeLabel}《${topic}》备课（${minutes} 分钟/${method}），课堂效果…` },
+      userGoal: `${gradeLabel} ${subject} ${topic} ${method}`,
     };
   }
 
@@ -4761,9 +4961,9 @@
 
   // —— 上班族 / 自由职业 / 其他：周报复盘 ——
   function buildWeeklyReviewPlan(inputs) {
-    const done = occVal(inputs, 'done', '待填写本周完成');
+    const done = occVal(inputs, 'done', '完成本周重点事项');
     const blockers = occVal(inputs, 'blockers', '');
-    const nextWeek = occVal(inputs, 'nextWeek', '待填写下周重点');
+    const nextWeek = occVal(inputs, 'nextWeek', '推进下周核心目标');
     return {
       category: '周报复盘',
       conclusion: `周报复盘：用「完成 → 问题 → 下周计划」三段写一页纸，重点突出「${done}」`,
@@ -4798,16 +4998,16 @@
 
   const OCCUPATION_MODULE_SPECS = {
     teacher: [
-      { moduleId: 'prepare_lesson', title: '备课助手', icon: 'note', color: '#60798C', subtitle: '输入年级/学科/课题，生成课堂流程、提问、练习与分层作业',
+      { moduleId: 'prepare_lesson', title: '备课助手', icon: 'note', color: '#60798C', subtitle: '输入学段/学科/课题/时长，按学段生成课堂流程、提问、练习与作业',
         inputFields: [
-          { key: 'grade', label: '教学年级', type: 'text', default: '初中/通用年级', placeholder: '如：初二' },
-          { key: 'subject', label: '学科', type: 'text', default: '通用学科', placeholder: '如：数学' },
-          { key: 'topic', label: '授课内容 / 课题', type: 'text', default: '本节课课题', placeholder: '如：勾股定理' },
-          { key: 'minutes', label: '课时时长（分钟）', type: 'number', default: '45', placeholder: '默认 45' },
-          { key: 'method', label: '教学方式', type: 'select', options: ['讲练结合', '讲授', '小组探究', '复习课'], default: '讲练结合' },
+          { key: 'grade', label: '教学学段 / 年级', type: 'text', default: '初二', placeholder: '如：幼儿园中班 / 小学三年级 / 初二' },
+          { key: 'subject', label: '学科', type: 'text', default: '数学', placeholder: '如：数学' },
+          { key: 'topic', label: '授课内容 / 课题', type: 'text', default: '勾股定理', placeholder: '如：勾股定理 / 数字简单加法' },
+          { key: 'minutes', label: '课时时长（分钟，留空按学段默认）', type: 'number', default: '', placeholder: '留空：幼儿园15 / 小学低25 / 初中40 / 高中45' },
+          { key: 'method', label: '教学方式', type: 'select', options: ['讲练结合', '讲授', '小组探究', '复习课', '游戏化实物'], default: '讲练结合' },
           { key: 'level', label: '学情 / 分层需求（可选）', type: 'text', default: '', placeholder: '如：基础较弱 / 需要拔高' },
         ],
-        defaultPlan: '通用 45 分钟备课模板', generatePlan: buildLessonPlan },
+        defaultPlan: '默认示例：初二数学《勾股定理》40 分钟讲练结合', generatePlan: buildLessonPlan },
       { moduleId: 'classroom_mgmt', title: '课堂与班级管理', icon: 'heart', color: '#C77BC4', subtitle: '输入学段与问题场景，给出沟通步骤、话术与注意事项',
         inputFields: [
           { key: 'stage', label: '学段', type: 'select', options: ['小学', '初中', '高中', '中职'], default: '初中' },
@@ -4820,7 +5020,7 @@
       { moduleId: 'paper_search', title: '论文查找', icon: 'note', color: '#4C8C7A', subtitle: '输入专业/主题/截止时间/篇幅，生成检索式、入口、阅读与提纲',
         inputFields: [
           { key: 'major', label: '专业（可选）', type: 'text', default: '', placeholder: '如：计算机科学' },
-          { key: 'topic', label: '论文主题 / 关键词', type: 'text', default: '研究主题', placeholder: '如：大语言模型 教育应用' },
+          { key: 'topic', label: '论文主题 / 关键词', type: 'text', default: '大语言模型 教育应用', placeholder: '如：大语言模型 教育应用' },
           { key: 'deadline', label: '截止时间', type: 'text', default: '本周', placeholder: '如：两周后 / 6月15日' },
           { key: 'lengthType', label: '论文类型 / 篇幅', type: 'select', options: ['课程论文', '文献综述', '毕业论文', '期刊论文'], default: '课程论文' },
           { key: 'needs', label: '需要（可选）', type: 'text', default: '', placeholder: '如：需要研究方法 / 创新点' },
@@ -4828,7 +5028,7 @@
         defaultPlan: '通用检索式 + 阅读提纲', generatePlan: buildPaperSearchPlan },
       { moduleId: 'exam_plan', title: '备考计划', icon: 'school', color: '#60798C', subtitle: '输入科目/考试时间/每天时长，生成阶段计划与今日任务',
         inputFields: [
-          { key: 'subject', label: '科目 / 考试', type: 'text', default: '本阶段考试科目', placeholder: '如：考研英语 / 高数' },
+          { key: 'subject', label: '科目 / 考试', type: 'text', default: '考研英语', placeholder: '如：考研英语 / 高数' },
           { key: 'examDate', label: '考试日期 / 剩余天数', type: 'text', default: '30天后', placeholder: '如：30天 / 2027-01-10' },
           { key: 'dailyMinutes', label: '每天可用时长（分钟）', type: 'number', default: '60', placeholder: '默认 60' },
         ],
@@ -4837,37 +5037,37 @@
     lawyer: [
       { moduleId: 'case_timeline', title: '案件梳理 · 时间线', icon: 'check', color: '#5C7A8A', subtitle: '输入案由/阶段/争议焦点/待核实证据，生成时间线与下一步',
         inputFields: [
-          { key: 'caseType', label: '案由', type: 'text', default: '待填写案由', placeholder: '如：民间借贷纠纷' },
+          { key: 'caseType', label: '案由', type: 'text', default: '民间借贷纠纷', placeholder: '如：民间借贷纠纷' },
           { key: 'stage', label: '案件阶段', type: 'select', options: ['接案评估', '立案准备', '庭前准备', '庭审', '判决后/执行'], default: '庭前准备' },
-          { key: 'dispute', label: '核心争议', type: 'text', default: '待梳理核心争议', placeholder: '如：借款是否实际交付' },
+          { key: 'dispute', label: '核心争议', type: 'text', default: '借款是否实际交付', placeholder: '如：借款是否实际交付' },
           { key: 'evidence', label: '待核实证据（可选）', type: 'text', default: '', placeholder: '如：转账记录 / 借条原件' },
         ],
         defaultPlan: '通用案件时间线与证据清单模板', generatePlan: buildCaseTimelinePlan },
       { moduleId: 'law_search', title: '法规与判例检索', icon: 'note', color: '#5C7A8A', subtitle: '输入领域/关键词/问题，生成检索式与官方数据库入口',
         inputFields: [
           { key: 'field', label: '法律领域', type: 'select', options: ['合同纠纷', '民间借贷', '劳动纠纷', '婚姻家事', '侵权责任', '公司与合规', '其他'], default: '合同纠纷' },
-          { key: 'keyword', label: '关键词', type: 'text', default: '待填写关键词', placeholder: '如：违约金 调整' },
+          { key: 'keyword', label: '关键词', type: 'text', default: '违约金 调整', placeholder: '如：违约金 调整' },
           { key: 'question', label: '具体问题（可选）', type: 'text', default: '', placeholder: '如：违约金过高如何调整' },
         ],
         defaultPlan: '通用检索式与官方入口', generatePlan: buildLawSearchPlan },
       { moduleId: 'doc_checklist', title: '文书与庭审准备', icon: 'note', color: '#8A7D6B', subtitle: '输入文书类型/案件要点，生成结构提纲、检查清单与风险点',
         inputFields: [
           { key: 'docType', label: '文书类型', type: 'select', options: ['起诉状', '答辩状', '代理词', '庭审提纲', '证据目录', '其他文书'], default: '起诉状' },
-          { key: 'points', label: '案件要点', type: 'text', default: '待填写案件要点', placeholder: '如：请求返还借款及利息' },
+          { key: 'points', label: '案件要点', type: 'text', default: '请求返还借款及利息', placeholder: '如：请求返还借款及利息' },
         ],
         defaultPlan: '通用文书结构提纲与核对清单', generatePlan: buildDocPrepPlan },
     ],
     researcher: [
       { moduleId: 'field_watch', title: '领域追踪与阅读', icon: 'sun', color: '#6B57D6', subtitle: '输入研究方向/关键词/本周目标，生成检索式与今日阅读计划',
         inputFields: [
-          { key: 'direction', label: '研究方向', type: 'text', default: '待填写研究方向', placeholder: '如：大模型推理加速' },
+          { key: 'direction', label: '研究方向', type: 'text', default: '大模型推理加速', placeholder: '如：大模型推理加速' },
           { key: 'keyword', label: '关键词', type: 'text', default: '', placeholder: '如：LLM reasoning' },
           { key: 'weeklyGoal', label: '本周目标', type: 'select', options: ['读论文', '实验', '写作', '投稿'], default: '读论文' },
         ],
         defaultPlan: '通用检索式 + 今日阅读 + 笔记模板', generatePlan: buildFieldWatchPlan },
       { moduleId: 'research_write', title: '实验 / 论文写作', icon: 'fitness', color: '#60798C', subtitle: '输入课题/阶段，生成检查清单、时间块与待办',
         inputFields: [
-          { key: 'topic', label: '课题 / 论文题目', type: 'text', default: '待填写课题', placeholder: '如：钙钛矿稳定性研究' },
+          { key: 'topic', label: '课题 / 论文题目', type: 'text', default: '钙钛矿稳定性研究', placeholder: '如：钙钛矿稳定性研究' },
           { key: 'stage', label: '当前阶段', type: 'select', options: ['实验设计', '数据分析', '论文写作', '投稿'], default: '实验设计' },
         ],
         defaultPlan: '通用科研阶段检查清单', generatePlan: buildResearchWritePlan },
@@ -4875,16 +5075,16 @@
     office: [
       { moduleId: 'day_plan', title: '今日日程拆解', icon: 'check', color: '#4C8C7A', subtitle: '输入今日最重要事项/可用时间，生成时间块与待办拆解',
         inputFields: [
-          { key: 'topTask', label: '今天最重要的一件事', type: 'text', default: '今天最重要的一件事', placeholder: '如：完成项目方案初稿' },
+          { key: 'topTask', label: '今天最重要的一件事', type: 'text', default: '完成项目方案初稿', placeholder: '如：完成项目方案初稿' },
           { key: 'availableHours', label: '可用时间', type: 'select', options: ['2~4 小时', '4~6 小时', '6~8 小时'], default: '4~6 小时' },
           { key: 'fixedItems', label: '固定日程（可选）', type: 'text', default: '', placeholder: '如：10:00 周会 / 14:00 客户沟通' },
         ],
         defaultPlan: '通用日程拆解模板', generatePlan: buildDayPlan },
       { moduleId: 'weekly_review', title: '周报复盘', icon: 'note', color: '#60798C', subtitle: '输入本周完成/卡点/下周重点，生成一页周报提纲',
         inputFields: [
-          { key: 'done', label: '本周完成', type: 'text', default: '待填写本周完成', placeholder: '如：完成方案评审并上线' },
+          { key: 'done', label: '本周完成', type: 'text', default: '完成方案评审并上线', placeholder: '如：完成方案评审并上线' },
           { key: 'blockers', label: '问题与卡点（可选）', type: 'text', default: '', placeholder: '如：数据接口延迟' },
-          { key: 'nextWeek', label: '下周重点', type: 'text', default: '待填写下周重点', placeholder: '如：完成二期开发' },
+          { key: 'nextWeek', label: '下周重点', type: 'text', default: '完成二期开发', placeholder: '如：完成二期开发' },
         ],
         defaultPlan: '周报三段式模板', generatePlan: buildWeeklyReviewPlan },
     ],
@@ -4898,9 +5098,9 @@
         defaultPlan: '通用日程拆解模板', generatePlan: buildDayPlan },
       { moduleId: 'weekly_review', title: '周报复盘', icon: 'note', color: '#60798C', subtitle: '输入本周完成/卡点/下周重点，生成一页周报提纲',
         inputFields: [
-          { key: 'done', label: '本周完成', type: 'text', default: '待填写本周完成', placeholder: '如：完成两个项目交付' },
+          { key: 'done', label: '本周完成', type: 'text', default: '完成两个项目交付', placeholder: '如：完成两个项目交付' },
           { key: 'blockers', label: '问题与卡点（可选）', type: 'text', default: '', placeholder: '如：回款延迟' },
-          { key: 'nextWeek', label: '下周重点', type: 'text', default: '待填写下周重点', placeholder: '如：联系新客户/推进报价' },
+          { key: 'nextWeek', label: '下周重点', type: 'text', default: '联系新客户/推进报价', placeholder: '如：联系新客户/推进报价' },
         ],
         defaultPlan: '周报三段式模板', generatePlan: buildWeeklyReviewPlan },
     ],
@@ -4914,13 +5114,117 @@
         defaultPlan: '通用日程拆解模板', generatePlan: buildDayPlan },
       { moduleId: 'weekly_review', title: '周报复盘', icon: 'note', color: '#60798C', subtitle: '输入本周完成/卡点/下周重点，生成一页周报提纲',
         inputFields: [
-          { key: 'done', label: '本周完成', type: 'text', default: '待填写本周完成', placeholder: '如：读完两本书' },
+          { key: 'done', label: '本周完成', type: 'text', default: '读完两本书', placeholder: '如：读完两本书' },
           { key: 'blockers', label: '问题与卡点（可选）', type: 'text', default: '', placeholder: '如：时间安排太散' },
-          { key: 'nextWeek', label: '下周重点', type: 'text', default: '待填写下周重点', placeholder: '如：完成课程作业' },
+          { key: 'nextWeek', label: '下周重点', type: 'text', default: '完成课程作业', placeholder: '如：完成课程作业' },
         ],
         defaultPlan: '周报三段式模板', generatePlan: buildWeeklyReviewPlan },
     ],
   };
+
+  // 把自然语言需求解析成各职业模块的结构化输入（对象 / 场景 / 约束），供“按需求生成方案”使用
+  function goalToOccupationInputs(occupationId, moduleId, goalText, baseInputs) {
+    const base = Object.assign({}, baseInputs || {});
+    const t = String(goalText || '').trim();
+    if (!t) return base;
+    const pick = (re, dflt) => { const m = t.match(re); return m ? m[0] : dflt; };
+    if (moduleId === 'prepare_lesson') return parseLessonInputs(t, { level: base.level || '' });
+    if (moduleId === 'classroom_mgmt') {
+      if (/小学/.test(t)) base.stage = '小学';
+      else if (/高中/.test(t)) base.stage = '高中';
+      else if (/中职/.test(t)) base.stage = '中职';
+      else if (/初中/.test(t)) base.stage = '初中';
+      base.scene = pick(/走神|注意力|纪律|吵闹|家校|家长|作业/, base.scene || '学生走神');
+      if (/家长|家校/.test(t)) base.scene = '家校沟通';
+      else if (/作业/.test(t)) base.scene = '作业拖欠';
+      else if (/纪律|吵闹/.test(t)) base.scene = '课堂纪律';
+      else if (/走神|注意力/.test(t)) base.scene = '学生走神';
+      base.note = t;
+      return base;
+    }
+    if (moduleId === 'paper_search') {
+      const major = t.match(/专业[:：]?\s*([\u4e00-\u9fa5A-Za-z]{2,12})/);
+      if (major) base.major = major[1];
+      const timing = t.match(/(近?[一二两三四五六七八九十\d]+\s*(天|周|个月)(后|内)?|下周|本周|月底|下月|明天)/);
+      if (timing) base.deadline = timing[0];
+      const lt = t.match(/文献综述|毕业论文|期刊论文|课程论文|开题报告/);
+      if (lt) base.lengthType = lt[0] === '开题报告' ? '课程论文' : lt[0];
+      const clean = t.replace(/专业[:：]?\s*[\u4e00-\u9fa5A-Za-z]{2,12}/g, ' ').replace(/(近?[一二两三四五六七八九十\d]+\s*(天|周|个月)(后|内)?|下周|本周|月底|下月|明天)/g, ' ').replace(/文献综述|毕业论文|期刊论文|课程论文|开题报告/g, ' ').replace(/帮我|我要|我想|需要|写一篇|写个|写|找|查|检索|文献|论文|关于|有关|主题是|课题是|截止|前完成|之后|以后|后/g, ' ').replace(/[，。,.!！?？:：]/g, ' ').replace(/\s+/g, ' ').trim();
+      if (clean.length >= 2) base.topic = clean.slice(0, 40);
+      return base;
+    }
+    if (moduleId === 'exam_plan') {
+      const subj = t.replace(/备考|复习|准备|考试|冲刺|计划|每天|每日|安排|\d+\s*(天|周|个月|小时|分钟|h|min)(后|内)?/g, ' ').replace(/[，。,.!！?？:：]/g, ' ').replace(/^[后内外的是要\s]+|[后内外的是要\s]+$/g, '').replace(/\s+/g, ' ').trim();
+      if (subj.length >= 1) base.subject = subj.slice(0, 20);
+      const d = t.match(/(\d{1,3})\s*天(后|内)?/);
+      if (d) base.examDate = d[1] + '天后';
+      const h = t.match(/(\d{1,2}(?:\.\d)?)\s*(小时|h)/i);
+      if (h) base.dailyMinutes = String(Math.round(parseFloat(h[1]) * 60));
+      else { const m = t.match(/(\d{1,3})\s*(分钟|min)/i); if (m) base.dailyMinutes = m[1]; }
+      return base;
+    }
+    if (moduleId === 'case_timeline') {
+      const ct = t.match(/民间借贷|买卖合同|合同纠纷|劳动争议|劳动纠纷|离婚|婚姻家事|婚姻|家事|交通事故|侵权责任|侵权|股权|公司|建设工程|知识产权|民间借贷纠纷/);
+      const caseMap = { '民间借贷': '民间借贷纠纷', '买卖合同': '买卖合同纠纷', '劳动': '劳动争议', '劳动争议': '劳动争议', '劳动纠纷': '劳动争议', '离婚': '婚姻家事纠纷', '婚姻家事': '婚姻家事纠纷', '婚姻': '婚姻家事纠纷', '家事': '婚姻家事纠纷', '交通事故': '交通事故责任纠纷', '侵权责任': '侵权责任纠纷', '侵权': '侵权责任纠纷', '股权': '股权纠纷', '公司': '公司纠纷', '建设工程': '建设工程合同纠纷', '知识产权': '知识产权纠纷' };
+      if (ct) base.caseType = caseMap[ct[0]] || ct[0];
+      if (/接案/.test(t)) base.stage = '接案评估';
+      else if (/立案/.test(t)) base.stage = '立案准备';
+      else if (/庭前/.test(t)) base.stage = '庭前准备';
+      else if (/开庭|庭审/.test(t)) base.stage = '庭审';
+      else if (/判决|执行/.test(t)) base.stage = '判决后/执行';
+      let dispute = t.replace(/接案评估|立案准备|庭前准备|判决后\/执行|接案|立案|庭前|开庭|庭审|执行/g, ' ').replace(/争议焦点|争议是|争议为|争议|焦点是|焦点为|焦点/g, ' ').replace(/[，。,.!！?？:：]/g, ' ').replace(/\s+/g, ' ').trim();
+      if (ct) dispute = dispute.replace(ct[0], ' ').replace(/纠纷|争议/g, ' ').replace(/\s+/g, ' ').trim();
+      base.dispute = dispute || t;
+      return base;
+    }
+    if (moduleId === 'law_search') {
+      const f = t.match(/合同|借贷|劳动|婚姻|离婚|家事|侵权|公司|合规|知识产权|交通事故/);
+      if (f) { const map = { '合同': '合同纠纷', '借贷': '民间借贷', '劳动': '劳动纠纷', '婚姻': '婚姻家事', '离婚': '婚姻家事', '家事': '婚姻家事', '侵权': '侵权责任', '公司': '公司与合规', '合规': '公司与合规', '知识产权': '侵权责任', '交通事故': '侵权责任' }; base.field = map[f[0]] || base.field; }
+      base.keyword = t.replace(/帮我|找|查|检索|法条|法规|判例|案例|关于|有关|的法律规定|规定/g, ' ').replace(/[，。,.!！?？]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 30) || t.slice(0, 30);
+      base.question = t;
+      return base;
+    }
+    if (moduleId === 'doc_checklist') {
+      const dt = t.match(/起诉状|答辩状|代理词|庭审提纲|证据目录/);
+      if (dt) base.docType = dt[0];
+      let pts = t.replace(/帮我|帮忙|请(?=帮|准备|写|起草|给)|准备|起草|写|一份|一个|的/g, ' ').replace(/[，。,.!！?？:：]/g, ' ').replace(/\s+/g, ' ').trim();
+      if (dt) pts = pts.replace(dt[0], ' ').replace(/\s+/g, ' ').trim();
+      base.points = pts || t;
+      return base;
+    }
+    if (moduleId === 'field_watch') {
+      base.direction = t.replace(/帮我|追踪|关注|阅读|读论文|看论文|这周|本周|需要|想/g, ' ').replace(/[，。,.!！?？]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 30) || t.slice(0, 30);
+      if (/实验/.test(t)) base.weeklyGoal = '实验';
+      else if (/写作|论文|稿/.test(t)) base.weeklyGoal = '写作';
+      else if (/投稿/.test(t)) base.weeklyGoal = '投稿';
+      else base.weeklyGoal = '读论文';
+      return base;
+    }
+    if (moduleId === 'research_write') {
+      base.topic = t.replace(/初稿|草稿|终稿|修改|润色|帮我|我要|准备|写|论文|实验|课题/g, ' ').replace(/[，。,.!！?？]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40) || t.slice(0, 40);
+      if (/实验|设计/.test(t)) base.stage = '实验设计';
+      else if (/数据|分析/.test(t)) base.stage = '数据分析';
+      else if (/写|论文|初稿|稿/.test(t)) base.stage = '论文写作';
+      else if (/投稿|期刊/.test(t)) base.stage = '投稿';
+      return base;
+    }
+    if (moduleId === 'day_plan') {
+      const h = t.match(/(\d{1,2})\s*小时/);
+      if (h) { const n = parseInt(h[1], 10); base.availableHours = n <= 4 ? '2~4 小时' : (n <= 6 ? '4~6 小时' : '6~8 小时'); }
+      base.topTask = t.replace(/\d{1,2}(?:\.\d)?\s*(小时|h|分钟)/gi, ' ').replace(/今天|今日|帮我|安排|计划|拆解|只有|还有|仅有|大概|约|需要|要/g, ' ').replace(/[，。,.!！?？]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40) || t;
+      return base;
+    }
+    if (moduleId === 'weekly_review') {
+      const nw = t.match(/下周(?:重点|计划|要做|安排|目标)?[:：]?\s*([^，。,.!！?？]+)/);
+      if (nw) base.nextWeek = nw[1].trim().slice(0, 40);
+      const bl = t.match(/(?:卡点|问题|阻塞|困难)(?:是|：|:)?\s*([^，。,.!！?？]+)/);
+      if (bl && !/本周完成/.test(bl[1])) base.blockers = bl[1].trim().slice(0, 40);
+      const donePart = t.split(/下周/)[0].replace(/写|周报|复盘|本周|这周|总结|完成了?/g, ' ').replace(/[，。,.!！?？]/g, ' ').replace(/\s+/g, ' ').trim();
+      base.done = donePart.slice(0, 40) || t;
+      return base;
+    }
+    return base;
+  }
 
   function buildOccupationSpecModule(occupationId, spec, inputs) {
     const normalized = {};
@@ -5530,6 +5834,7 @@
     buildOccupationPresetModules,
     OCCUPATION_MODULE_SPECS,
     generateOccupationModulePlan,
+    goalToOccupationInputs,
     buildTaskBrief,
     buildSleepPlan,
     analyzeScreenSleep,
