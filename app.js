@@ -454,12 +454,31 @@
       ? pulse.nextItem.subtitle
       : '喝杯温水，准备睡前放松';
 
-    // 过滤与排序后的模块列表
-    const orderedIds = state.moduleOrder.filter(id => state.enabledModules[id]);
-    const modules = orderedIds
-      .map(id => D.MODULE_REGISTRY.find(m => m.id === id))
-      .filter(Boolean)
-      .filter(m => state.homeFilter === 'all' || m.group === state.homeFilter);
+    // 过滤与排序后的模块列表（内置模块 + 当前职业预置 CustomModulePlan 混排）
+    const occPreset = D.getOccupationPreset(state.occupationId || 'office');
+    const visCustom = visibleCustomModules();
+    const homeCards = [];
+    const usedCustomIds = new Set();
+    const usedBuiltin = new Set();
+    const tokenOrder = (Array.isArray(state.cardOrder) && state.cardOrder.length) ? state.cardOrder : (occPreset.cardOrder || occPreset.moduleOrder || []);
+    tokenOrder.forEach(tok => {
+      if (tok.startsWith('preset:')) {
+        const pid = tok.slice(7);
+        const cm = visCustom.find(c => (c.occupationId || '') === occPreset.id && c.presetId === pid);
+        if (cm && state.homeFilter === 'all' && !usedCustomIds.has(cm.id)) { homeCards.push({ kind: 'custom', item: cm }); usedCustomIds.add(cm.id); }
+      } else if (state.enabledModules[tok] && !usedBuiltin.has(tok)) {
+        const m = D.MODULE_REGISTRY.find(x => x.id === tok);
+        if (m && (state.homeFilter === 'all' || m.group === state.homeFilter)) { homeCards.push({ kind: 'builtin', item: m }); usedBuiltin.add(tok); }
+      }
+    });
+    state.moduleOrder.forEach(id => {
+      if (!usedBuiltin.has(id) && state.enabledModules[id]) {
+        const m = D.MODULE_REGISTRY.find(x => x.id === id);
+        if (m && (state.homeFilter === 'all' || m.group === state.homeFilter)) { homeCards.push({ kind: 'builtin', item: m }); usedBuiltin.add(id); }
+      }
+    });
+    visCustom.forEach(cm => { if (!usedCustomIds.has(cm.id) && state.homeFilter === 'all') { homeCards.push({ kind: 'custom', item: cm }); usedCustomIds.add(cm.id); } });
+    const modules = homeCards;
     const foldedCount = D.MODULE_REGISTRY.filter(m => !state.enabledModules[m.id]).length;
 
     el.innerHTML = `
@@ -580,7 +599,7 @@
       <div class="today-toolbar">
         <div class="section-heading">
           <span>今日卡片仪表盘</span>
-          <span class="count-pill">${modules.length + visibleCustomModules().length} 张</span>
+          <span class="count-pill">${homeCards.length} 张</span>
         </div>
         <div class="toolbar-pills">
           <button type="button" class="filter-pill ${state.homeFilter === 'all' ? 'active' : ''}" data-filter="all">全部</button>
@@ -591,8 +610,7 @@
       </div>
 
       <div class="bento-grid">
-        ${modules.map((m, idx) => renderModuleCard(m, idx)).join('')}
-        ${state.homeFilter === 'all' ? visibleCustomModules().map((cm, i) => renderCustomModuleCard(cm, modules.length + i)).join('') : ''}
+        ${homeCards.map((c, idx) => c.kind === 'builtin' ? renderModuleCard(c.item, idx) : renderCustomModuleCard(c.item, idx)).join('')}
       </div>
       ${foldedCount > 0 ? `<div style="text-align:center;margin-top:12px;"><button type="button" class="mini-chip-btn" data-action="go-modules">还有 ${foldedCount} 个模块已折叠 · 去「模块」页开启 ›</button></div>` : ''}
     `;
@@ -1190,6 +1208,15 @@
     (preset.moduleOrder || []).forEach(x => { if (regIds.includes(x) && !order.includes(x)) order.push(x); });
     regIds.forEach(x => { if (!order.includes(x)) order.push(x); });
     state.moduleOrder = order;
+    // 首页混排顺序：内置模块 + 职业预置模块按职业卡片顺序交错
+    const builtinTokens = new Set();
+    const cardOrder = [];
+    (preset.cardOrder || preset.moduleOrder || []).forEach(tok => {
+      if (tok.startsWith('preset:')) { cardOrder.push(tok); }
+      else if (regIds.includes(tok) && !builtinTokens.has(tok)) { builtinTokens.add(tok); cardOrder.push(tok); }
+    });
+    order.forEach(id => { if (!builtinTokens.has(id)) { builtinTokens.add(id); cardOrder.push(id); } });
+    state.cardOrder = cardOrder;
     state.enabledModules = state.enabledModules || {};
     const enabled = preset.defaultEnabled || [];
     regIds.forEach(x => { state.enabledModules[x] = enabled.includes(x); });
@@ -3775,6 +3802,16 @@ JSON 格式：
         const target = idx + dir;
         if (idx >= 0 && target >= 0 && target < state.moduleOrder.length) {
           [state.moduleOrder[idx], state.moduleOrder[target]] = [state.moduleOrder[target], state.moduleOrder[idx]];
+          if (Array.isArray(state.cardOrder)) {
+            const ci = state.cardOrder.indexOf(id);
+            if (ci >= 0) {
+              let j = ci + dir;
+              while (j >= 0 && j < state.cardOrder.length && String(state.cardOrder[j]).startsWith('preset:')) j += dir;
+              if (j >= 0 && j < state.cardOrder.length) {
+                [state.cardOrder[ci], state.cardOrder[j]] = [state.cardOrder[j], state.cardOrder[ci]];
+              }
+            }
+          }
           commit();
         }
         return;

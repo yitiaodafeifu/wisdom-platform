@@ -654,6 +654,10 @@
       if (parsed.theme === 'auto') parsed.theme = 'light';
       if (!parsed.occupationId) parsed.occupationId = 'office';
       if (typeof parsed.occupationChosen !== 'boolean') parsed.occupationChosen = false;
+      if (!Array.isArray(parsed.cardOrder) || !parsed.cardOrder.length) {
+        const cp = getOccupationPreset(parsed.occupationId);
+        parsed.cardOrder = (cp.cardOrder || cp.moduleOrder || []).slice();
+      }
       if (parsed.sleep && !parsed.sleep.screen) parsed.sleep.screen = { enabled: true, events: [], sessions: [], lastAnalyzedAt: null };
       if (parsed.sports && !Array.isArray(parsed.sports.runs)) parsed.sports.runs = [];
       if (parsed.sports && !parsed.sports.logs) parsed.sports.logs = {};
@@ -4181,18 +4185,22 @@
   const OCCUPATION_PRESETS = [
     { id: 'office', name: '上班族', icon: 'check', color: '#4C8C7A', desc: '通用待办、日程与健康提醒',
       moduleOrder: ['tasks', 'memo', 'work', 'sleep', 'weather', 'meals', 'fitness', 'sports', 'medicine', 'period', 'wardrobe', 'entertainment'],
+      cardOrder: ['tasks', 'preset:desk_health', 'memo', 'work', 'sleep', 'weather', 'meals', 'fitness', 'sports', 'medicine', 'period', 'wardrobe', 'entertainment'],
       defaultEnabled: ['tasks', 'memo', 'work', 'sleep', 'weather', 'meals', 'fitness'],
       tasksTemplate: [{ title: '列出今天最重要的 3 件事', priority: 1 }, { title: '处理未读消息与邮件', priority: 2 }, { title: '下班前整理明日计划', priority: 2 }] },
     { id: 'freelance', name: '自由职业', icon: 'star', color: '#8A6BA8', desc: '自我管理、专注块与任务安排',
       moduleOrder: ['tasks', 'memo', 'fitness', 'meals', 'entertainment', 'weather', 'sleep', 'work', 'sports', 'medicine', 'period', 'wardrobe'],
+      cardOrder: ['tasks', 'preset:freelance_focus', 'memo', 'fitness', 'meals', 'entertainment', 'weather', 'sleep', 'work', 'sports', 'medicine', 'period', 'wardrobe'],
       defaultEnabled: ['tasks', 'memo', 'fitness', 'meals', 'entertainment', 'weather', 'sleep'],
       tasksTemplate: [{ title: '确定今天唯一最重要的一件事', priority: 1 }, { title: '安排 1~2 个深度工作专注块', priority: 2 }, { title: '整理项目进度与明日计划', priority: 3 }] },
     { id: 'other', name: '其他 / 自定义', icon: 'star', color: '#0E7490', desc: '通用模板，所有模块自由开关',
       moduleOrder: ['tasks', 'memo', 'work', 'weather', 'sleep', 'meals', 'fitness', 'sports', 'medicine', 'period', 'wardrobe', 'entertainment'],
+      cardOrder: ['tasks', 'memo', 'work', 'weather', 'sleep', 'meals', 'fitness', 'sports', 'medicine', 'period', 'wardrobe', 'entertainment'],
       defaultEnabled: ['tasks', 'memo', 'work', 'weather', 'sleep', 'meals', 'fitness'],
       tasksTemplate: [{ title: '写下今天想完成的一件事', priority: 1 }, { title: '整理备忘录里的待办项', priority: 2 }] },
     { id: 'teacher', name: '老师', icon: 'school', color: '#60798C', desc: '课表、备课批改与护嗓久站提醒',
       moduleOrder: ['work', 'tasks', 'memo', 'sleep', 'weather', 'fitness', 'medicine', 'meals', 'sports', 'period', 'wardrobe', 'entertainment'],
+      cardOrder: ['work', 'preset:teacher_health', 'tasks', 'memo', 'sleep', 'weather', 'fitness', 'medicine', 'meals', 'sports', 'period', 'wardrobe', 'entertainment'],
       defaultEnabled: ['work', 'tasks', 'memo', 'sleep', 'weather', 'fitness'],
       tasksTemplate: [
         { title: '备课 20 分钟', priority: 1 },
@@ -4201,6 +4209,7 @@
       ] },
     { id: 'student', name: '学生', icon: 'note', color: '#4C8C7A', desc: '课表、作业考试、论文查找与学习专注',
       moduleOrder: ['work', 'tasks', 'memo', 'sleep', 'weather', 'fitness', 'meals', 'entertainment', 'sports', 'medicine', 'period', 'wardrobe'],
+      cardOrder: ['work', 'preset:paper_search', 'preset:study_focus', 'tasks', 'memo', 'sleep', 'weather', 'fitness', 'meals', 'entertainment', 'sports', 'medicine', 'period', 'wardrobe'],
       defaultEnabled: ['work', 'tasks', 'memo', 'sleep', 'weather', 'fitness'],
       tasksTemplate: [
         { title: '完成今日作业（先列清单）', priority: 1 },
@@ -4209,6 +4218,7 @@
       ] },
     { id: 'lawyer', name: '律师', icon: 'note', color: '#5C7A8A', desc: '案件待办、法规判例检索与文书清单',
       moduleOrder: ['tasks', 'memo', 'sleep', 'weather', 'work', 'fitness', 'meals', 'medicine', 'period', 'wardrobe', 'sports', 'entertainment'],
+      cardOrder: ['tasks', 'preset:case_todos', 'preset:law_search', 'preset:doc_checklist', 'memo', 'sleep', 'weather', 'work', 'fitness', 'meals', 'medicine', 'period', 'wardrobe', 'sports', 'entertainment'],
       defaultEnabled: ['tasks', 'memo', 'sleep', 'weather'],
       tasksTemplate: [
         { title: '整理 1 个案件时间线', priority: 1 },
@@ -4217,6 +4227,7 @@
       ] },
     { id: 'researcher', name: '科研工作者', icon: 'sun', color: '#6B57D6', desc: '领域动态、文献笔记与实验写作',
       moduleOrder: ['tasks', 'memo', 'sleep', 'weather', 'meals', 'fitness', 'work', 'sports', 'medicine', 'period', 'wardrobe', 'entertainment'],
+      cardOrder: ['tasks', 'preset:field_watch', 'preset:lit_notes', 'preset:focus_block', 'memo', 'sleep', 'weather', 'meals', 'fitness', 'work', 'sports', 'medicine', 'period', 'wardrobe', 'entertainment'],
       defaultEnabled: ['tasks', 'memo', 'sleep', 'weather', 'meals'],
       tasksTemplate: [
         { title: '读 1 篇摘要并记 3 条笔记', priority: 1 },
