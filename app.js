@@ -1220,12 +1220,20 @@
     state.enabledModules = state.enabledModules || {};
     const enabled = preset.defaultEnabled || [];
     regIds.forEach(x => { state.enabledModules[x] = enabled.includes(x); });
-    // 预置职业自定义模块（CustomModulePlan），已有则保留记录
+    // 预置职业自定义模块（CustomModulePlan）：不存在则新增；旧版本则升级方案但保留历史记录/输入/关键词
+    state.customModules = state.customModules || [];
     D.buildOccupationPresetModules(preset.id).forEach(pm => {
-      const exists = (state.customModules || []).some(c => c.presetId === pm.presetId && c.occupationId === preset.id);
-      if (!exists) {
-        state.customModules = state.customModules || [];
+      const existing = state.customModules.find(c => c.presetId === pm.presetId && c.occupationId === preset.id);
+      if (!existing) {
         state.customModules.push(pm);
+      } else if (existing.presetVersion !== pm.presetVersion) {
+        const keep = {
+          records: existing.records, checkIns: existing.checkIns, taskDone: existing.taskDone,
+          lookupKeywords: existing.lookupKeywords, lookupKeyword: existing.lookupKeyword,
+          lookupSummary: existing.lookupSummary, moduleInputs: existing.moduleInputs, goalInput: existing.goalInput,
+        };
+        Object.assign(existing, pm, keep);
+        existing.presetVersion = pm.presetVersion;
       }
     });
     // 零输入职业待办模板：标题不存在时补进待办（保留已有历史待办）
@@ -3105,6 +3113,27 @@ JSON 格式：
         </div>
       ` : '';
 
+      // 职业模块关键输入（折叠在「调整 / 生成我的方案」中，打开先看默认方案）
+      let occInputHtml = '';
+      if (Array.isArray(cm.inputFields) && cm.inputFields.length) {
+        const mi = cm.moduleInputs || {};
+        const occFields = cm.inputFields.map(f => {
+          const v = (mi[f.key] !== undefined && mi[f.key] !== '') ? mi[f.key] : (f.default || '');
+          if (f.type === 'select') {
+            return `<div><label class="field-label">${esc(f.label)}</label><select class="glass-input" id="occ-input-${f.key}">${(f.options || []).map(o => `<option value="${esc(o)}" ${String(v) === String(o) ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></div>`;
+          }
+          return `<div><label class="field-label">${esc(f.label)}</label><input class="glass-input" id="occ-input-${f.key}" ${f.type === 'number' ? 'type="number" min="1"' : ''} value="${esc(v)}" placeholder="${esc(f.placeholder || '')}" /></div>`;
+        }).join('');
+        occInputHtml = `
+          <details class="detail-section custom-details">
+            <summary>🎯 调整 / 生成我的方案（${esc(cm.inputFields.slice(0, 3).map(f => f.label.replace(/（.*?）/g, '')).join(' · '))}…）</summary>
+            <div class="form-grid" style="margin-top:8px;">${occFields}</div>
+            <button type="button" class="glass-btn accent apply-btn" data-action="custom-occ-generate" data-cmid="${cm.id}">✨ 生成方案</button>
+            <div style="font-size:11.5px;color:var(--text-tertiary);margin-top:6px;">不填也能使用默认方案；填完点「生成方案」会按你的输入更新结论、任务与资料库。</div>
+          </details>
+        `;
+      }
+
       // 场景规划型：顶部补充信息表单（2~4 个关键槽位）
       let slotFormHtml = '';
       if (isScene) {
@@ -3194,7 +3223,7 @@ JSON 格式：
       ` : '';
 
       if (isScene && !sceneGenerated) {
-        body.innerHTML = `${goalHtml}${lookupHtml}${slotFormHtml}
+        body.innerHTML = `${goalHtml}${occInputHtml}${lookupHtml}${slotFormHtml}
           <div class="detail-section">
             <div style="font-size:14px;font-weight:750;margin-bottom:6px;">${esc(plan.conclusion || plan.cardConclusion || '先补充关键信息，马上生成专属方案')}</div>
             <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.65;">${esc(plan.cardReason || '')}</div>
@@ -3206,12 +3235,12 @@ JSON 格式：
 
       if (isScene && sceneGenerated) {
         const detailBlocks = details.map(sec => `<div class="detail-section"><h4>${esc(sec.heading || '')}</h4><ul class="custom-detail-ul">${(sec.items || []).map(it => `<li>${esc(it)}</li>`).join('')}</ul></div>`).join('');
-        body.innerHTML = `${goalHtml}${lookupHtml}${slotFormHtml}${tasksHtml}${safetyHtml}${detailBlocks}${actionsHtml}${statsHtml}${libHtml}`;
+        body.innerHTML = `${goalHtml}${occInputHtml}${lookupHtml}${slotFormHtml}${tasksHtml}${safetyHtml}${detailBlocks}${actionsHtml}${statsHtml}${libHtml}`;
         return;
       }
 
       // 日常习惯型
-      body.innerHTML = `${goalHtml}${lookupHtml}${tasksHtml}${safetyHtml}
+      body.innerHTML = `${goalHtml}${occInputHtml}${lookupHtml}${tasksHtml}${safetyHtml}
         <details class="detail-section custom-details">
           <summary>查看完整方案（${details.length} 部分${alts.length ? ' · ' + alts.length + ' 个备选' : ''}）</summary>
           ${details.map(sec => `<div style="margin-top:8px;"><div style="font-weight:700;font-size:13px;">${esc(sec.heading || '')}</div><ul class="custom-detail-ul">${(sec.items || []).map(it => `<li>${esc(it)}</li>`).join('')}</ul></div>`).join('')}
@@ -3973,6 +4002,44 @@ JSON 格式：
           toast('已跳过，默认使用「上班族」模板，可在「我的」里随时更改');
         }
         if (act === 'go-modules') switchTab('modules');
+        if (act === 'custom-occ-generate') {
+          const cmid = (e.target.closest('[data-cmid]') || {}).dataset?.cmid;
+          const cm = state.customModules.find(c => c.id === cmid);
+          if (cm) {
+            const oldPlan = ensureCustomPlan(cm);
+            const inputs = {};
+            (cm.inputFields || []).forEach(f => {
+              const el = document.getElementById('occ-input-' + f.key);
+              if (el) inputs[f.key] = String(el.value || '').trim();
+            });
+            const res = D.generateOccupationModulePlan(cm.occupationId, cm.presetId, inputs);
+            if (res && res.plan) {
+              const np = res.plan;
+              np.lookup = oldPlan.lookup || np.lookup;
+              np.icon = oldPlan.icon || np.icon;
+              np.color = oldPlan.color || np.color;
+              np.occupationId = cm.occupationId || cm.occupationId;
+              np.presetId = cm.presetId;
+              if (cm.subtitle) np.subtitle = cm.subtitle;
+              cm.plan = np;
+              cm.moduleInputs = res.inputs;
+              cm.category = np.category || cm.category;
+              // 检索类模块：把主题/关键词写进关键词缓存
+              const kw = String(inputs.topic || inputs.keyword || inputs.direction || '').trim();
+              if (oldPlan.lookup && kw) {
+                cm.lookupKeyword = kw;
+                cm.lookupKeywords = Array.isArray(cm.lookupKeywords) ? cm.lookupKeywords : [];
+                if (!cm.lookupKeywords.some(x => (typeof x === 'string' ? x : x.text) === kw)) cm.lookupKeywords.unshift({ text: kw, at: D.todayKey() });
+              }
+              D.saveState(state);
+              renderModalContent(); renderAll();
+              toast(`已按你的输入生成「${cm.name}」方案 ✅`);
+            } else {
+              toast('该模块暂不支持输入生成，已保留默认方案');
+            }
+          }
+          return;
+        }
         if (act === 'custom-lookup-save') {
           const cmid = (e.target.closest('[data-cmid]') || {}).dataset?.cmid;
           const cm = state.customModules.find(c => c.id === cmid);

@@ -4185,22 +4185,22 @@
   const OCCUPATION_PRESETS = [
     { id: 'office', name: '上班族', icon: 'check', color: '#4C8C7A', desc: '通用待办、日程与健康提醒',
       moduleOrder: ['tasks', 'memo', 'work', 'sleep', 'weather', 'meals', 'fitness', 'sports', 'medicine', 'period', 'wardrobe', 'entertainment'],
-      cardOrder: ['tasks', 'preset:desk_health', 'memo', 'work', 'sleep', 'weather', 'meals', 'fitness', 'sports', 'medicine', 'period', 'wardrobe', 'entertainment'],
+      cardOrder: ['tasks', 'preset:day_plan', 'preset:weekly_review', 'preset:desk_health', 'memo', 'work', 'sleep', 'weather', 'meals', 'fitness', 'sports', 'medicine', 'period', 'wardrobe', 'entertainment'],
       defaultEnabled: ['tasks', 'memo', 'work', 'sleep', 'weather', 'meals', 'fitness'],
       tasksTemplate: [{ title: '列出今天最重要的 3 件事', priority: 1 }, { title: '处理未读消息与邮件', priority: 2 }, { title: '下班前整理明日计划', priority: 2 }] },
     { id: 'freelance', name: '自由职业', icon: 'star', color: '#8A6BA8', desc: '自我管理、专注块与任务安排',
       moduleOrder: ['tasks', 'memo', 'fitness', 'meals', 'entertainment', 'weather', 'sleep', 'work', 'sports', 'medicine', 'period', 'wardrobe'],
-      cardOrder: ['tasks', 'preset:freelance_focus', 'memo', 'fitness', 'meals', 'entertainment', 'weather', 'sleep', 'work', 'sports', 'medicine', 'period', 'wardrobe'],
+      cardOrder: ['tasks', 'preset:day_plan', 'preset:weekly_review', 'preset:freelance_focus', 'memo', 'fitness', 'meals', 'entertainment', 'weather', 'sleep', 'work', 'sports', 'medicine', 'period', 'wardrobe'],
       defaultEnabled: ['tasks', 'memo', 'fitness', 'meals', 'entertainment', 'weather', 'sleep'],
       tasksTemplate: [{ title: '确定今天唯一最重要的一件事', priority: 1 }, { title: '安排 1~2 个深度工作专注块', priority: 2 }, { title: '整理项目进度与明日计划', priority: 3 }] },
     { id: 'other', name: '其他 / 自定义', icon: 'star', color: '#0E7490', desc: '通用模板，所有模块自由开关',
-      moduleOrder: ['tasks', 'memo', 'work', 'weather', 'sleep', 'meals', 'fitness', 'sports', 'medicine', 'period', 'wardrobe', 'entertainment'],
+      moduleOrder: ['tasks', 'preset:day_plan', 'preset:weekly_review', 'memo', 'work', 'weather', 'sleep', 'meals', 'fitness', 'sports', 'medicine', 'period', 'wardrobe', 'entertainment'],
       cardOrder: ['tasks', 'memo', 'work', 'weather', 'sleep', 'meals', 'fitness', 'sports', 'medicine', 'period', 'wardrobe', 'entertainment'],
       defaultEnabled: ['tasks', 'memo', 'work', 'weather', 'sleep', 'meals', 'fitness'],
       tasksTemplate: [{ title: '写下今天想完成的一件事', priority: 1 }, { title: '整理备忘录里的待办项', priority: 2 }] },
     { id: 'teacher', name: '老师', icon: 'school', color: '#60798C', desc: '课表、备课批改与护嗓久站提醒',
       moduleOrder: ['work', 'tasks', 'memo', 'sleep', 'weather', 'fitness', 'medicine', 'meals', 'sports', 'period', 'wardrobe', 'entertainment'],
-      cardOrder: ['work', 'preset:teacher_health', 'tasks', 'memo', 'sleep', 'weather', 'fitness', 'medicine', 'meals', 'sports', 'period', 'wardrobe', 'entertainment'],
+      cardOrder: ['work', 'preset:prepare_lesson', 'preset:classroom_mgmt', 'preset:teacher_health', 'tasks', 'memo', 'sleep', 'weather', 'fitness', 'medicine', 'meals', 'sports', 'period', 'wardrobe', 'entertainment'],
       defaultEnabled: ['work', 'tasks', 'memo', 'sleep', 'weather', 'fitness'],
       tasksTemplate: [
         { title: '备课 20 分钟', priority: 1 },
@@ -4209,7 +4209,7 @@
       ] },
     { id: 'student', name: '学生', icon: 'note', color: '#4C8C7A', desc: '课表、作业考试、论文查找与学习专注',
       moduleOrder: ['work', 'tasks', 'memo', 'sleep', 'weather', 'fitness', 'meals', 'entertainment', 'sports', 'medicine', 'period', 'wardrobe'],
-      cardOrder: ['work', 'preset:paper_search', 'preset:study_focus', 'preset:exam_countdown', 'tasks', 'memo', 'sleep', 'weather', 'fitness', 'meals', 'entertainment', 'sports', 'medicine', 'period', 'wardrobe'],
+      cardOrder: ['work', 'preset:paper_search', 'preset:exam_plan', 'preset:study_focus', 'preset:exam_countdown', 'tasks', 'memo', 'sleep', 'weather', 'fitness', 'meals', 'entertainment', 'sports', 'medicine', 'period', 'wardrobe'],
       defaultEnabled: ['work', 'tasks', 'memo', 'sleep', 'weather', 'fitness'],
       tasksTemplate: [
         { title: '完成今日作业（先列清单）', priority: 1 },
@@ -4218,7 +4218,7 @@
       ] },
     { id: 'lawyer', name: '律师', icon: 'note', color: '#5C7A8A', desc: '案件待办、法规判例检索与文书清单',
       moduleOrder: ['tasks', 'memo', 'sleep', 'weather', 'work', 'fitness', 'meals', 'medicine', 'period', 'wardrobe', 'sports', 'entertainment'],
-      cardOrder: ['tasks', 'preset:case_todos', 'preset:law_search', 'preset:doc_checklist', 'memo', 'sleep', 'weather', 'work', 'fitness', 'meals', 'medicine', 'period', 'wardrobe', 'sports', 'entertainment'],
+      cardOrder: ['tasks', 'preset:case_timeline', 'preset:law_search', 'preset:doc_checklist', 'preset:case_todos', 'memo', 'sleep', 'weather', 'work', 'fitness', 'meals', 'medicine', 'period', 'wardrobe', 'sports', 'entertainment'],
       defaultEnabled: ['tasks', 'memo', 'sleep', 'weather'],
       tasksTemplate: [
         { title: '整理 1 个案件时间线', priority: 1 },
@@ -4227,7 +4227,7 @@
       ] },
     { id: 'researcher', name: '科研工作者', icon: 'sun', color: '#6B57D6', desc: '领域动态、文献笔记与实验写作',
       moduleOrder: ['tasks', 'memo', 'sleep', 'weather', 'meals', 'fitness', 'work', 'sports', 'medicine', 'period', 'wardrobe', 'entertainment'],
-      cardOrder: ['tasks', 'preset:field_watch', 'preset:lit_notes', 'preset:focus_block', 'memo', 'sleep', 'weather', 'meals', 'fitness', 'work', 'sports', 'medicine', 'period', 'wardrobe', 'entertainment'],
+      cardOrder: ['tasks', 'preset:field_watch', 'preset:research_write', 'preset:lit_notes', 'preset:focus_block', 'memo', 'sleep', 'weather', 'meals', 'fitness', 'work', 'sports', 'medicine', 'period', 'wardrobe', 'entertainment'],
       defaultEnabled: ['tasks', 'memo', 'sleep', 'weather', 'meals'],
       tasksTemplate: [
         { title: '读 1 篇摘要并记 3 条笔记', priority: 1 },
@@ -4274,8 +4274,688 @@
       .replace('{pending}', String(pending));
   }
 
+  /* ==========================================================================
+     职业模块规格注册表：inputFields + generatePlan(inputs) → ModulePlan
+     ========================================================================== */
+  function occVal(inputs, key, dflt) {
+    const v = inputs ? inputs[key] : '';
+    return String(v === undefined || v === null || v === '' ? dflt : v).trim();
+  }
+
+  // —— 老师：备课助手（样板） ——
+  function buildLessonPlan(inputs) {
+    const grade = occVal(inputs, 'grade', '初中/通用年级');
+    const subject = occVal(inputs, 'subject', '通用学科');
+    const topic = occVal(inputs, 'topic', '本节课课题');
+    const minutes = Math.max(20, Math.min(90, parseInt(occVal(inputs, 'minutes', '45'), 10) || 45));
+    const method = occVal(inputs, 'method', '讲练结合');
+    const level = occVal(inputs, 'level', '');
+    const tIntro = Math.max(3, Math.round(minutes * 0.11));
+    const tNew = Math.max(8, Math.round(minutes * 0.33));
+    const tInteract = Math.max(5, Math.round(minutes * 0.18));
+    const tPractice = Math.max(8, Math.round(minutes * 0.22));
+    const tSummary = Math.max(3, minutes - tIntro - tNew - tInteract - tPractice);
+    const isReview = /复习/.test(method);
+    const isInquiry = /探究|小组/.test(method);
+    return {
+      category: '备课助手',
+      conclusion: `${grade}${subject}《${topic}》${minutes} 分钟 · ${method}：导入 ${tIntro}′ → 新授 ${tNew}′ → 互动 ${tInteract}′ → 练习 ${tPractice}′ → 小结 ${tSummary}′`,
+      cardConclusion: `${grade}${subject}《${topic}》${minutes} 分钟 · ${method}：导入 ${tIntro}′ → 新授 ${tNew}′ → 互动 ${tInteract}′ → 练习 ${tPractice}′ → 小结 ${tSummary}′`,
+      cardReason: `按你填写的「${grade}·${subject}·${topic}·${minutes}分钟·${method}」生成可执行的课堂流程、提问、练习与分层作业`,
+      reasons: [
+        `你提供了「${grade}·${subject}·《${topic}》·${minutes} 分钟·${method}」，已按此生成课堂流程`,
+        level ? `已结合学情/分层需求：${level}` : '学情未填写：按中等水平设计，作业分必做/选做两层可自行调整',
+        isReview ? '复习课侧重：以练带讲，快速回顾后聚焦易错点' : isInquiry ? '小组探究侧重：先给任务与问题，再组织讨论汇报' : '讲练结合：先讲清核心，再用关键提问和当堂练习检验理解',
+      ],
+      tasks: [
+        { title: `导入（${tIntro} 分钟）`, desc: `用生活情境或旧知引出《${topic}》：抛出 1 个问题让学生猜一猜/举例子`, amountOrDuration: `${tIntro} 分钟`, tips: '情境贴近学生生活，快速聚焦本课核心问题', alternatives: ['用旧知复习 2 分钟直接导入'] },
+        { title: `新授（${tNew} 分钟）`, desc: `讲清《${topic}》的核心概念/方法，板书或 PPT 呈现关键步骤与易错点`, amountOrDuration: `${tNew} 分钟`, tips: `围绕重难点展开；${isInquiry ? '留 3 分钟让学生先尝试' : '每讲一个要点停下来确认理解'}`, alternatives: ['先让学生自学教材 5 分钟再讲'] },
+        { title: `互动（${tInteract} 分钟）`, desc: `抛出 2~3 个关键提问或例题，同桌讨论/上台演示`, amountOrDuration: `${tInteract} 分钟`, tips: '先提问后点名，给学生 30 秒思考时间', alternatives: ['小组抢答或举手回答'] },
+        { title: `练习（${tPractice} 分钟）`, desc: '课堂练习：基础题 2 道 + 提升题 1 道，当堂巡视反馈', amountOrDuration: `${tPractice} 分钟`, tips: '先独立完成，再同桌互查', alternatives: ['只做基础题 2 道，提升题留课后'] },
+        { title: `小结与分层作业（${tSummary} 分钟）`, desc: '用 1 个问题带学生回顾要点，布置必做+选做分层作业', amountOrDuration: `${tSummary} 分钟`, tips: '作业分必做/选做两层，量符合学校规定', alternatives: ['让学生用一句话总结收获'] },
+      ],
+      dailyTips: [
+        { title: `导入（${tIntro}′）`, durationOrAmount: `${tIntro} 分钟`, keyPoint: '情境/旧知引出课题' },
+        { title: `新授（${tNew}′）`, durationOrAmount: `${tNew} 分钟`, keyPoint: `讲清《${topic}》重难点` },
+        { title: `互动与练习`, durationOrAmount: `${tInteract + tPractice} 分钟`, keyPoint: '关键提问 + 当堂练习' },
+      ],
+      safetyTips: [
+        '用嗓保护：讲课时放慢语速、多喝温水，需要时用扩音器，避免连续大声讲课',
+        '课堂公平与安全：提问照顾不同水平学生，实验/教具按规范使用',
+        '作业量遵循学校规定，关注学生负担与休息',
+      ],
+      details: [
+        { heading: `🎯 教学目标与重难点（${topic}）`, items: [`知识与技能：理解并掌握《${topic}》的核心概念/方法（${subject}·${grade}）`, `过程与方法：通过提问、例题和练习，体验${method}的学习过程`, `重点：${topic}的核心内容；难点：易混点与实际应用${level ? '（分层关注：' + level + '）' : ''}`] },
+        { heading: `⏱ 课堂流程时间分配（共 ${minutes} 分钟）`, items: [`导入 ${tIntro}′ → 新授 ${tNew}′ → 互动 ${tInteract}′ → 练习 ${tPractice}′ → 小结 ${tSummary}′`, '环节之间用 1 个问题或指令过渡', '时间紧时优先保证新授与练习'] },
+        { heading: `❓ 关键提问与例子（针对《${topic}》）`, items: [`导入提问：生活中有哪些现象和《${topic}》有关？`, '核心提问：为什么要这样做？还有别的方法吗？', '例题：1 个基础例子 + 1 个变式，让学生先说思路再动笔'] },
+        { heading: '🖊 板书 / PPT 要点', items: ['标题：课题 + 核心问题', '主板书：3~4 条关键结论/步骤，用箭头标关系', 'PPT：每个环节 1~2 页，少字多图，关键处留白'] },
+        { heading: '📝 课堂练习与分层作业', items: ['课堂练习：基础 2 题 + 提升 1 题，当堂反馈', '必做作业：巩固核心方法 3~5 题', '选做/挑战作业：开放题或生活应用 1 题', level ? '分层建议：' + level : '按基础/提升两层布置'] },
+        { heading: '⚠️ 常见误区 / 避坑', items: [`学生只记结论不理解《${topic}》的适用条件`, '一讲到底：每 10~15 分钟让学生动笔或回答一次', '提问后要留思考时间，别自问自答；板书别写太满'] },
+      ],
+      alternatives: [
+        { title: '先自学后讲', desc: '新授前让学生自学教材 5 分钟，再针对问题讲解。', tips: [{ title: '自学 5 分钟', durationOrAmount: '5 分钟', keyPoint: '带着 2 个问题读教材' }] },
+        { title: '复习课/讲评简化版', desc: '略去导入，以练带讲，聚焦易错点。', tips: [{ title: '以练带讲', durationOrAmount: `${minutes} 分钟`, keyPoint: '先做题再讲评' }] },
+      ],
+      metrics: { items: [{ label: '课时时长', value: `${minutes} 分钟` }, { label: '课堂环节', value: '5 个环节' }, { label: '作业', value: '必做 + 选做' }], dailyTarget: 5, unit: '个环节', track: 'tasks' },
+      recordFields: { placeholder: `如：完成《${topic}》备课（${minutes} 分钟/${method}），课堂效果…` },
+      userGoal: `${grade} ${subject} ${topic} ${method}`,
+    };
+  }
+
+  // —— 老师：课堂与班级管理 ——
+  function buildClassroomPlan(inputs) {
+    const stage = occVal(inputs, 'stage', '初中');
+    const scene = occVal(inputs, 'scene', '学生走神');
+    const note = occVal(inputs, 'note', '');
+    const scriptMap = {
+      '学生走神': '「我注意到你刚才有一会儿没跟上，是哪里没听懂，还是昨晚没休息好？」',
+      '课堂纪律': '「刚才教室里有点吵，我猜是大家对这个话题有想法。我们约定：想发言先举手，给两分钟说完。」',
+      '家校沟通': '「您好，想和您同步一下孩子最近在校的学习情况，也想听听他在家的状态，我们一起想办法。」',
+      '作业拖欠': '「这次的作业你遇到了什么困难？我们一起看看先怎么补上。」',
+    };
+    const script = scriptMap[scene] || scriptMap['学生走神'];
+    return {
+      category: '班级管理',
+      conclusion: `${stage}「${scene}」：先私下了解原因 → 用具体话术沟通 → 约定一个可执行的小改进 → 一周后跟进`,
+      cardConclusion: `${stage}「${scene}」：先私下了解原因 → 用具体话术沟通 → 约定一个可执行的小改进 → 一周后跟进`,
+      cardReason: `按「${stage} · ${scene}」场景给出沟通步骤、话术与注意事项${note ? '（已考虑：' + note + '）' : ''}`,
+      reasons: [`你选择了「${stage}」学段和「${scene}」场景，已生成对应沟通步骤`, '先倾听再沟通，避免当众激化；用小约定代替大道理', note ? `已结合补充说明：${note}` : '可补充具体学生情况生成更贴合的沟通要点'],
+      tasks: [
+        { title: '私下了解情况', desc: `找${scene === '家校沟通' ? '家长和孩子' : '学生'}单独聊 3~5 分钟，先听他说最近的状态与困难`, amountOrDuration: '5~10 分钟', tips: '选安静、不被打扰的时间和地点', alternatives: ['课间走廊轻声问几句'] },
+        { title: '用具体话术沟通', desc: `参考话术：${script}`, amountOrDuration: '5 分钟', tips: '只谈具体行为，不贴标签、不当众批评', alternatives: ['先写几条沟通要点再谈'] },
+        { title: '约定一个小改进', desc: '和学生/家长一起定 1 件能做到的小事 + 时间点（如“这周每天按时交作业”）', amountOrDuration: '5 分钟', tips: '目标越小越容易做到，可写下来', alternatives: ['先约定明天观察一天'] },
+        { title: '记录并一周后跟进', desc: '记录沟通要点和约定，一周后回看是否有改进', amountOrDuration: '2 分钟', tips: '记录事实和约定，不在公开群里讨论学生隐私', alternatives: ['在办公本/便签记一句提醒'] },
+      ],
+      dailyTips: [
+        { title: '先听后说', durationOrAmount: '5~10 分钟', keyPoint: '私下了解原因' },
+        { title: '具体话术沟通', durationOrAmount: '5 分钟', keyPoint: '谈行为不贴标签' },
+        { title: '约定 + 跟进', durationOrAmount: '一周后', keyPoint: '小约定，记录回看' },
+      ],
+      safetyTips: [
+        '保护学生隐私与自尊：不当众羞辱、不体罚，不在公开群讨论个人隐私',
+        '涉及欺凌、自伤、心理危机或人身安全，立即上报学校并按流程联系家长/专业人员',
+        '家校沟通保持客观记录，避免情绪化表述；必要时请年级组/心理老师共同参与',
+      ],
+      details: [
+        { heading: '沟通步骤', items: ['观察并记录具体行为（时间、场景、表现）', '私下倾听：先问原因和感受', '说明底线与期望，讨论可行办法', '约定 1 个小目标与跟进时间'] },
+        { heading: '应对话术参考', items: [script, '少用“你总是/你从来不”，多用“我注意到…”“我们能不能…”', '给学生 10 秒思考后再回应'] },
+        { heading: '注意事项', items: ['不在全班面前点名批评', '和家长沟通先说孩子优点与具体表现', '需要时请班主任、心理老师、年级组一起支持'] },
+      ],
+      alternatives: [
+        { title: '课间 2 分钟轻声提醒', desc: '问题还很轻微时，课间用轻松语气提醒即可。', tips: [{ title: '课间提醒', durationOrAmount: '2 分钟', keyPoint: '只谈具体行为' }] },
+        { title: '请同伴/班干部协助', desc: '让班干部或同桌帮忙提醒，教师后续再跟进。', tips: [{ title: '同伴支持', durationOrAmount: '课堂中', keyPoint: '避免变成“打小报告”' }] },
+      ],
+      metrics: { items: [{ label: '沟通步骤', value: '4 项' }, { label: '学段/场景', value: `${stage} · ${scene}` }, { label: '跟进', value: '一周后回看' }], dailyTarget: 4, unit: '项任务', track: 'tasks' },
+      recordFields: { placeholder: `如：与${scene}学生私下沟通，约定…，一周后回看` },
+      userGoal: `${stage} ${scene}`,
+    };
+  }
+
+  // —— 学生：论文 / 文献查找 ——
+  function buildPaperSearchPlan(inputs) {
+    const major = occVal(inputs, 'major', '');
+    const topic = occVal(inputs, 'topic', '研究主题');
+    const deadline = occVal(inputs, 'deadline', '本周');
+    const lengthType = occVal(inputs, 'lengthType', '课程论文');
+    const needs = occVal(inputs, 'needs', '');
+    const kw = topic.replace(/\s+/g, ' ');
+    const query = `("${kw}") AND (综述 OR review)`;
+    return {
+      category: '学习检索',
+      conclusion: `${major ? major + ' · ' : ''}${topic}（${lengthType}，${deadline}）：先用检索式找准文献，再读摘要做笔记、搭好提纲`,
+      cardConclusion: `${major ? major + ' · ' : ''}${topic}（${lengthType}，${deadline}）：先用检索式找准文献，再读摘要做笔记、搭好提纲`,
+      cardReason: `按你输入的「${topic} · ${lengthType} · ${deadline}」生成检索式、官方入口、阅读与提纲要领${needs ? '（侧重：' + needs + '）' : ''}`,
+      reasons: [
+        `你填写了主题「${topic}」、类型「${lengthType}」、截止「${deadline}」，已生成对应检索与阅读计划`,
+        `检索式示例：${query}；可在知网/Google Scholar/arXiv 等官方入口使用`,
+        needs ? `按你的需求「${needs}」优先筛选相关文献` : '先看综述与高被引文献，快速建立框架',
+        '本地不编造论文题目/作者/DOI，所有文献以数据库检索原文为准',
+      ],
+      tasks: [
+        { title: '确定检索式与关键词', desc: `核心关键词：「${kw}」；可加英文词或限定词；检索式示例：${query}`, amountOrDuration: '5 分钟', tips: '同义词/英文词一起试，扩大召回', alternatives: ['先用 1 个核心关键词检索'] },
+        { title: '打开官方入口检索筛选', desc: `用知网 / Google Scholar / arXiv 检索「${kw}」，按相关性/时间筛选 5~8 篇，再挑 2~3 篇精读`, amountOrDuration: '15 分钟', tips: '优先近 3 年、综述或高被引；核对年份与来源', alternatives: ['只看中文综述，降低阅读量'] },
+        { title: '读摘要做阅读笔记', desc: '对 1~2 篇最相关的记录：研究问题、方法、结论、我的疑问', amountOrDuration: '15 分钟', tips: '写到下方记录或文献笔记模块', alternatives: ['只读摘要和结论部分'] },
+        { title: `搭建「${lengthType}」提纲`, desc: `结合 ${lengthType} 要求列出提纲：引言/研究问题 → 文献梳理 → 分析/方法 → 结论与建议`, amountOrDuration: '10 分钟', tips: `截止 ${deadline}，先列一级标题再填内容`, alternatives: ['先复制学院/期刊的论文模板再填'] },
+        { title: '保存关键词与待读列表', desc: '点击上方保存关键词，记录待读文献和注意事项', amountOrDuration: '2 分钟', tips: '下次直接接着找', alternatives: ['截图收藏页面并标注日期'] },
+      ],
+      dailyTips: [
+        { title: '确定检索式', durationOrAmount: '5 分钟', keyPoint: `关键词「${kw}」+ 英文词` },
+        { title: '官方入口筛选文献', durationOrAmount: '15 分钟', keyPoint: '核对原文，不编造文献' },
+        { title: '读摘要 + 提纲', durationOrAmount: '25 分钟', keyPoint: '问题/方法/结论/提纲' },
+      ],
+      safetyTips: [
+        '本地不展示或编造实时论文、作者、DOI，请打开官方数据库检索并核对原文',
+        '引用数据与结论前阅读原文，注意年份、来源、撤稿与预印本状态',
+        '论文查重与引用格式以学校/期刊要求为准',
+      ],
+      details: [
+        { heading: '检索式与入口', items: [`检索式示例：${query}；中文可试：${kw} 研究`, '知网 CNKI：中文期刊/学位论文（复制关键词到站内检索）', 'Google Scholar：中英文综合学术搜索', 'arXiv：预印本/最新进展（需甄别未同行评审）'] },
+        { heading: '阅读与笔记计划', items: [`今日精读 1~2 篇（主题：${kw}）`, '笔记字段：研究问题 / 方法 / 结论 / 我的疑问', '记录来源与阅读日期，方便引用核对'] },
+        { heading: `${lengthType}提纲模板`, items: ['1. 引言与问题提出', '2. 文献综述/理论基础', '3. 研究方法或分析框架', '4. 论证/结果与分析', '5. 结论与建议', `6. 参考文献（按学校/期刊格式）｜截止：${deadline}`] },
+      ],
+      alternatives: [
+        { title: '只读一篇综述', desc: '时间紧就找一篇近期综述快速建立框架。', tips: [{ title: '搜综述', durationOrAmount: '10 分钟', keyPoint: '关键词 + 综述/Review' }] },
+        { title: '先列提纲再查文献', desc: '先搭提纲，再按各部分针对性找文献。', tips: [{ title: '按提纲检索', durationOrAmount: '15 分钟', keyPoint: '每部分找 1~2 篇即可' }] },
+      ],
+      metrics: { items: [{ label: '截止时间', value: deadline }, { label: '文献类型', value: lengthType }, { label: '今日阅读', value: '1~2 篇摘要' }, { label: '核心关键词', value: kw }], dailyTarget: 5, unit: '项任务', track: 'tasks' },
+      recordFields: { placeholder: `如：主题「${kw}」，检索 8 篇，精读 1 篇，笔记…提纲…` },
+      userGoal: `${major} ${topic} ${lengthType} ${deadline}`,
+    };
+  }
+
+  // —— 学生：备考 / 复习计划 ——
+  function buildExamPlanOcc(inputs) {
+    const subject = occVal(inputs, 'subject', '本阶段考试科目');
+    const dateRaw = occVal(inputs, 'examDate', '30天后');
+    let daysLeft = parseInt(dateRaw, 10);
+    const dm = String(dateRaw).match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (dm) {
+      const target = new Date(Number(dm[1]), Number(dm[2]) - 1, Number(dm[3]));
+      daysLeft = Math.ceil((target - new Date()) / 86400000);
+    }
+    if (!daysLeft || Number.isNaN(daysLeft) || daysLeft < 1) daysLeft = 30;
+    const daily = Math.max(15, Math.min(600, parseInt(occVal(inputs, 'dailyMinutes', '60'), 10) || 60));
+    const p1 = Math.max(1, Math.round(daysLeft * 0.4));
+    const p2 = Math.max(1, Math.round(daysLeft * 0.35));
+    const p3 = Math.max(1, daysLeft - p1 - p2);
+    const review = Math.max(10, Math.round(daily * 0.3));
+    const learn = Math.max(10, Math.round(daily * 0.4));
+    const practice = Math.max(10, daily - review - learn);
+    return {
+      category: '备考计划',
+      conclusion: `${subject}备考还剩约 ${daysLeft} 天：按「基础→强化→冲刺」推进，今天学 ${daily} 分钟`,
+      cardConclusion: `${subject}备考还剩约 ${daysLeft} 天：按「基础→强化→冲刺」推进，今天学 ${daily} 分钟`,
+      cardReason: `按你填写的「${subject} · ${dateRaw} · 每天 ${daily} 分钟」生成阶段计划与今日任务`,
+      reasons: [`你填写了科目「${subject}」、考试时间「${dateRaw}」（约 ${daysLeft} 天）、每天 ${daily} 分钟`, `阶段拆分：基础 ${p1} 天 → 强化 ${p2} 天 → 冲刺 ${p3} 天`, '每天固定时长+错题复习，比临时抱佛脚更稳'],
+      tasks: [
+        { title: '复习旧内容与错题', desc: `回顾昨天的错题/笔记（${subject}）`, amountOrDuration: `${review} 分钟`, tips: '只看错题和不会的知识点', alternatives: ['只看错题本'] },
+        { title: '学习新内容/专项', desc: `${subject} 当前阶段重点内容，一次一个知识点`, amountOrDuration: `${learn} 分钟`, tips: `当前阶段：${daysLeft > p1 + p2 ? '基础阶段' : daysLeft > p3 ? '强化阶段' : '冲刺阶段'}`, alternatives: ['只听一小节网课/看书一节'] },
+        { title: '做题与订正', desc: '完成练习并订正，把错题记下来', amountOrDuration: `${practice} 分钟`, tips: '错题标注「概念/粗心/不会」', alternatives: ['只做基础题并订正'] },
+        { title: '今日复盘与标记', desc: '写下今天完成情况与明天的第一件事', amountOrDuration: '3 分钟', tips: '记录到下方', alternatives: ['睡前口头回顾一遍'] },
+      ],
+      dailyTips: [
+        { title: '复习旧内容', durationOrAmount: `${review} 分钟`, keyPoint: '错题与笔记' },
+        { title: '学新内容', durationOrAmount: `${learn} 分钟`, keyPoint: '一次一个知识点' },
+        { title: '做题订正', durationOrAmount: `${practice} 分钟`, keyPoint: '记录错题原因' },
+      ],
+      safetyTips: ['别熬夜硬撑，保证睡眠与饮食；身体不适先休息', '以官方考试大纲和报名信息为准', '压力大时适当运动或倾诉，不必和别人比进度'],
+      details: [
+        { heading: '阶段计划', items: [`基础阶段（前 ${p1} 天）：过一遍大纲/教材，建立知识框架`, `强化阶段（${p2} 天）：按章节专项刷题，整理错题本`, `冲刺阶段（${p3} 天）：真题限时模拟，查漏补缺`, '最后 3 天：只回顾错题与高频考点'] },
+        { heading: '每日任务模板', items: [`复习 ${review} 分钟 → 学习 ${learn} 分钟 → 做题订正 ${practice} 分钟`, '睡前 3 分钟回顾今天学了什么'] },
+        { heading: '错题复习', items: ['记录题干关键信息与错因', '隔 1 天、3 天、7 天重做', '周末只看错题本'] },
+      ],
+      alternatives: [
+        { title: '时间不够的急救版', desc: '只抓高频考点和真题。', tips: [{ title: '真题优先', durationOrAmount: '每天 1 套', keyPoint: '只做高频题型+错题' }] },
+        { title: '碎片时间版', desc: '通勤/排队时背知识点或错题。', tips: [{ title: '碎片复习', durationOrAmount: '每次 5~10 分钟', keyPoint: '只看错题和公式' }] },
+      ],
+      metrics: { items: [{ label: '剩余天数', value: `${daysLeft} 天` }, { label: '每天时长', value: `${daily} 分钟` }, { label: '阶段', value: '基础/强化/冲刺' }], dailyTarget: 4, unit: '项任务', track: 'tasks' },
+      recordFields: { placeholder: `如：${subject}学 ${daily} 分钟，完成___，错题___道` },
+      userGoal: `${subject} ${dateRaw} ${daily}分钟`,
+    };
+  }
+
+  // —— 律师：案件梳理 / 时间线 ——
+  function buildCaseTimelinePlan(inputs) {
+    const caseType = occVal(inputs, 'caseType', '待填写案由');
+    const stage = occVal(inputs, 'stage', '庭前准备');
+    const dispute = occVal(inputs, 'dispute', '待梳理核心争议');
+    const evidence = occVal(inputs, 'evidence', '待核实证据');
+    return {
+      category: '案件管理',
+      conclusion: `${caseType}（${stage}）：先搭时间线、明确「${dispute}」争议焦点、列出证据与待核实项，再定下一步`,
+      cardConclusion: `${caseType}（${stage}）：先搭时间线、明确「${dispute}」争议焦点、列出证据与待核实项，再定下一步`,
+      cardReason: `按你输入的「${caseType} · ${stage} · 争议：${dispute}」生成时间线框架、证据清单与下一步动作`,
+      reasons: [
+        `你填写了案由「${caseType}」、阶段「${stage}」、核心争议「${dispute}」`,
+        '先梳理事实时间线与证据对应关系，是庭前准备和风险排查的基础',
+        '本工具不提供正式法律意见，所有事实、证据与期限以案卷和官方材料为准',
+      ],
+      tasks: [
+        { title: '搭建案件时间线框架', desc: `按日期列出「${caseType}」关键事实、沟通记录、提交节点，标出与「${dispute}」相关的事件`, amountOrDuration: '20 分钟', tips: '每行写：日期｜事件｜来源材料｜对应争议点', alternatives: ['先只整理最近 30 天的关键事件'] },
+        { title: '明确争议焦点', desc: `围绕「${dispute}」列出 1~3 个争议焦点及双方可能主张`, amountOrDuration: '10 分钟', tips: '每个焦点对应事实与证据', alternatives: ['先列 1 个最核心的争议'] },
+        { title: '整理证据清单与待核实项', desc: `针对「${evidence}」核对证据名称、原件/复印件、证明目的、是否齐全`, amountOrDuration: '15 分钟', tips: '以案卷原件为准；缺项标注待补充', alternatives: ['只先核对与最近期限相关的证据'] },
+        { title: '列出下一步动作', desc: '根据阶段（' + stage + '）列出待办：期限核对、补充证据、与当事人/法院确认事项', amountOrDuration: '10 分钟', tips: '不确定的事项向主办律师确认', alternatives: ['在案卷/日历中标注最近截止日'] },
+      ],
+      dailyTips: [
+        { title: '搭时间线', durationOrAmount: '20 分钟', keyPoint: `按日期梳理「${caseType}」` },
+        { title: '明确争议焦点', durationOrAmount: '10 分钟', keyPoint: `围绕「${dispute}」` },
+        { title: '证据清单 + 下一步', durationOrAmount: '15 分钟', keyPoint: '以案卷为准，标注待核实' },
+      ],
+      safetyTips: [
+        '本工具仅用于个人事务梳理，不构成正式法律意见，不替代执业律师对具体案件的专业判断',
+        '所有法条、期限、程序与证据要求请以案卷材料、法院通知和官方数据库为准，不伪造法条或判例',
+        '注意保密：不在非安全环境上传或分享当事人隐私、案卷原件',
+      ],
+      details: [
+        { heading: '🗓 时间线框架', items: ['日期｜事件｜来源材料｜对应争议点｜下一步', `围绕「${dispute}」标注关键事件节点`, '区分已确认事实与待核实信息'] },
+        { heading: '⚖️ 争议焦点（待与主办律师确认）', items: [`焦点 1：${dispute}`, '焦点 2：相关事实由谁举证、证明标准', '焦点 3：适用法律/合同条款（请到官方数据库核对现行有效文本）'] },
+        { heading: '📎 证据清单模板', items: [`待核实证据：${evidence}`, '逐项记录：证据名称｜原件/复印件｜页码｜证明目的｜是否齐全', '电子证据是否固定/备份；缺项列待补充'] },
+        { heading: '➡️ 下一步动作', items: [`当前阶段「${stage}」：核对最近期限与开庭/提交安排`, '需要补充的证据与需向当事人/法院确认的问题', '完成时间与负责人（团队协作时）'] },
+      ],
+      alternatives: [
+        { title: '只抓最紧急的案件', desc: '案件多时先挑最近有期限的一个集中梳理。', tips: [{ title: '聚焦一个案件', durationOrAmount: '20 分钟', keyPoint: '先排除错过期限的风险' }] },
+        { title: '先核对期限再梳理', desc: '时间很紧时先核对所有截止日。', tips: [{ title: '期限优先', durationOrAmount: '10 分钟', keyPoint: '以案卷和法院通知为准' }] },
+      ],
+      metrics: { items: [{ label: '今日案件任务', value: '4 项' }, { label: '案由/阶段', value: `${caseType} · ${stage}` }, { label: '边界', value: '不替代正式法律意见' }], dailyTarget: 4, unit: '项任务', track: 'tasks' },
+      recordFields: { placeholder: `如：梳理「${caseType}」时间线，明确争议焦点，待核实证据…` },
+      userGoal: `${caseType} ${stage} ${dispute}`,
+    };
+  }
+
+  // —— 律师：法规与判例检索 ——
+  function buildLawSearchPlan(inputs) {
+    const field = occVal(inputs, 'field', '待填写领域');
+    const kwRaw = occVal(inputs, 'keyword', '待填写关键词');
+    const question = occVal(inputs, 'question', '');
+    const query = `${kwRaw} ${field}`.trim();
+    return {
+      category: '法律检索',
+      conclusion: `围绕「${field} · ${kwRaw}」：提炼检索式 → 官方数据库核对现行文本/裁判文书 → 记录要点与待核验点`,
+      cardConclusion: `围绕「${field} · ${kwRaw}」：提炼检索式 → 官方数据库核对现行文本/裁判文书 → 记录要点与待核验点`,
+      cardReason: `按你输入的「${field} · ${kwRaw}」生成检索式、官方入口与笔记模板；不伪造法条编号/判例结论`,
+      reasons: [
+        `你填写了领域「${field}」、关键词「${kwRaw}」${question ? '、问题「' + question + '」' : ''}`,
+        `检索式建议：${query} + 现行有效 / 司法解释 / 类案；到官方数据库核对`,
+        '本地不生成或猜测法条编号与现行条文，检索结果以官方发布为准',
+      ],
+      tasks: [
+        { title: '提炼检索式与关键词', desc: `领域「${field}」+ 关键词「${kwRaw}」；可组合：${query}；并点击上方保存关键词`, amountOrDuration: '5 分钟', tips: '把关键词填到上方并保存', alternatives: ['先用一个最核心的关键词'] },
+        { title: '官方数据库检索', desc: '通过上方国家法律法规数据库 / 裁判文书网 / 最高法等入口检索现行文本或公开案例', amountOrDuration: '15 分钟', tips: '优先官方来源，不轻信二手转载', alternatives: ['先查司法解释与指导案例'] },
+        { title: '核对现行有效性与版本', desc: '确认发布日期、生效日期、是否修订/废止；记录检索日期', amountOrDuration: '10 分钟', tips: '页面注明版本与生效日期再引用', alternatives: ['记录检索时间，之后复核'] },
+        { title: '记录要点与待核验点', desc: `围绕「${kwRaw}」记录来源、要点、疑问，区分已确认与待核验`, amountOrDuration: '5 分钟', tips: '写到下方记录区', alternatives: ['截图保存来源页面并标注日期'] },
+      ],
+      dailyTips: [
+        { title: '检索式', durationOrAmount: '5 分钟', keyPoint: `${query}` },
+        { title: '官方入口检索', durationOrAmount: '15 分钟', keyPoint: '核对现行有效版本' },
+        { title: '记录要点与待核验', durationOrAmount: '5 分钟', keyPoint: '来源/日期/疑问' },
+      ],
+      safetyTips: [
+        '本工具仅提供检索计划与入口，不替代正式法律意见，不构成对具体案件的专业判断',
+        '本地绝不编造法条编号、现行条文或判例结论；请以官方数据库最新文本和原文为准',
+        '注意保密：不向非安全环境上传当事人隐私或案卷材料',
+      ],
+      details: [
+        { heading: '检索式与入口', items: [`领域/关键词：${field} · ${kwRaw}`, '国家法律法规数据库：查法律/行政法规现行文本', '中国裁判文书网：公开裁判文书（注意公开与脱敏范围）', '最高人民法院/中国法院网：司法解释、指导性案例与权威发布'] },
+        { heading: '核对与记录模板', items: [question ? `待检索问题：${question}` : '待检索问题：____', '来源与链接：____（以官方页面为准）', '现行有效性/版本：待核验', '待与主办律师确认：____'] },
+      ],
+      alternatives: [
+        { title: '只查现行核心规定', desc: '时间紧先确认最核心的一条现行规定。', tips: [{ title: '聚焦核心', durationOrAmount: '10 分钟', keyPoint: '先核对现行有效性' }] },
+        { title: '先查类案思路', desc: '优先检索同一案由的公开裁判文书找争议焦点。', tips: [{ title: '类案检索', durationOrAmount: '15 分钟', keyPoint: '记录案号与要点，以原文为准' }] },
+      ],
+      metrics: { items: [{ label: '检索步骤', value: '4 项' }, { label: '领域/关键词', value: `${field} · ${kwRaw}` }, { label: '核验要求', value: '官方来源 · 现行有效' }], dailyTarget: 4, unit: '项任务', track: 'tasks' },
+      recordFields: { placeholder: `如：检索「${query}」，官方入口核对现行文本，记录要点…` },
+      userGoal: `${field} ${kwRaw} ${question}`,
+    };
+  }
+
+  // —— 律师：文书 / 庭审准备 ——
+  function buildDocPrepPlan(inputs) {
+    const docType = occVal(inputs, 'docType', '起诉状/答辩状');
+    const points = occVal(inputs, 'points', '待填写案件要点');
+    return {
+      category: '文书管理',
+      conclusion: `${docType}（${points}）：先列结构提纲 → 核对当事人/事实/请求/证据 → 检查格式与风险点`,
+      cardConclusion: `${docType}（${points}）：先列结构提纲 → 核对当事人/事实/请求/证据 → 检查格式与风险点`,
+      cardReason: `按你输入的「${docType} · ${points}」生成结构提纲、检查清单与风险点`,
+      reasons: [
+        `你填写了文书类型「${docType}」、案件要点「${points}」`,
+        '文书出错多在小细节：信息、日期、金额、请求与附件，逐项核对最稳妥',
+        '文书内容与程序要求以法律法规、办案要求和主办律师意见为准',
+      ],
+      tasks: [
+        { title: `列出${docType}结构提纲`, desc: `围绕「${points}」列出标题、当事人信息、事实与理由、请求/意见、证据附件`, amountOrDuration: '15 分钟', tips: '先列一级标题，再填要点', alternatives: ['对照模板/同类文书调整提纲'] },
+        { title: '核对当事人信息与日期金额', desc: '姓名/名称、证件信息、地址、日期、金额大小写与计算过程', amountOrDuration: '10 分钟', tips: '以证件/原件为准，计算留痕', alternatives: ['只核对最容易错的 3 项'] },
+        { title: '检查请求/意见与事实理由对应', desc: `确认${docType}中的请求/观点明确，事实与理由对应证据`, amountOrDuration: '15 分钟', tips: '对照办案要求检查格式与份数', alternatives: ['先检查核心请求/答辩意见'] },
+        { title: '检查附件、签字盖章与风险点', desc: '证据目录、附件份数、签字盖章、提交期限；列出对方可能反驳的风险点', amountOrDuration: '10 分钟', tips: '建议同事交叉复核', alternatives: ['只核对附件份数与签字盖章'] },
+      ],
+      dailyTips: [
+        { title: '结构提纲', durationOrAmount: '15 分钟', keyPoint: `围绕「${points}」` },
+        { title: '信息/日期/金额', durationOrAmount: '10 分钟', keyPoint: '以原件为准' },
+        { title: '附件与风险点', durationOrAmount: '10 分钟', keyPoint: '份数/签字盖章/交叉复核' },
+      ],
+      safetyTips: [
+        '本清单仅作事务提醒，不构成正式法律意见；文书内容与程序以法律法规和办案要求为准',
+        '注意保密：文书涉及当事人隐私，避免在非安全环境上传或分享',
+        '提交前建议由主办律师或同事交叉复核，引用法条请核对现行有效文本',
+      ],
+      details: [
+        { heading: `${docType}结构提纲`, items: ['标题、当事人信息、案由/事由', `围绕「${points}」列事实与理由`, '请求/意见明确具体', '证据目录与附件清单', '落款、日期、签字盖章'] },
+        { heading: '检查清单', items: ['当事人信息与联系方式', '日期、期限与金额（大小写一致）', '附件页数/份数与签字盖章', '提交方式与期限（以法院/办案要求为准）'] },
+        { heading: '风险点提示', items: ['事实陈述与证据是否对应', '请求/意见是否明确可执行', '对方可能的抗辩点与准备', '引用条文核对现行有效版本'] },
+      ],
+      alternatives: [
+        { title: '只核对最容易错的 3 项', desc: '时间紧只查当事人信息、日期金额、附件份数。', tips: [{ title: '三项必查', durationOrAmount: '10 分钟', keyPoint: '信息 · 金额 · 附件' }] },
+        { title: '同事交叉复核', desc: '和同事互相检查对方的文书。', tips: [{ title: '交叉复核', durationOrAmount: '15 分钟', keyPoint: '换一双眼睛更容易发现问题' }] },
+      ],
+      metrics: { items: [{ label: '核对项', value: '4 项' }, { label: '文书类型', value: docType }, { label: '原则', value: '提交前交叉复核' }], dailyTarget: 4, unit: '项任务', track: 'tasks' },
+      recordFields: { placeholder: `如：完成${docType}提纲，核对当事人信息和金额，待修改…` },
+      userGoal: `${docType} ${points}`,
+    };
+  }
+
+  // —— 科研：领域追踪 / 论文阅读 ——
+  function buildFieldWatchPlan(inputs) {
+    const direction = occVal(inputs, 'direction', '待填写研究方向');
+    const kwRaw = occVal(inputs, 'keyword', direction);
+    const weeklyGoal = occVal(inputs, 'weeklyGoal', '读论文');
+    const query = `${kwRaw} review OR survey`.trim();
+    return {
+      category: '科研动态',
+      conclusion: `围绕「${direction} · ${kwRaw}」：定检索式 → 官方入口查近期文献 → 读 1 篇摘要记 3 条笔记 → 整理 1 个待验证问题`,
+      cardConclusion: `围绕「${direction} · ${kwRaw}」：定检索式 → 官方入口查近期文献 → 读 1 篇摘要记 3 条笔记 → 整理 1 个待验证问题`,
+      cardReason: `按你填写的研究方向「${direction}」、关键词「${kwRaw}」、本周目标「${weeklyGoal}」生成今日阅读/检索计划（本地不虚构实时论文）`,
+      reasons: [
+        `你填写了研究方向「${direction}」、关键词「${kwRaw}」、本周目标「${weeklyGoal}」`,
+        `检索式示例：${query}；可在 arXiv / Google Scholar / PubMed / 知网 等官方入口使用`,
+        '本地不编造实时论文或结论；所有文献以官方数据库检索原文为准',
+      ],
+      tasks: [
+        { title: '确定检索式与关键词', desc: `方向「${direction}」关键词「${kwRaw}」；检索式示例：${query}；并点击上方保存关键词`, amountOrDuration: '5 分钟', tips: '补充英文词/同义词效果更好', alternatives: ['先用 1 个核心关键词'] },
+        { title: '官方入口检索近期文献', desc: `用 arXiv / Scholar / PubMed 等入口检索「${kwRaw}」，按时间排序筛选近期综述或高相关论文`, amountOrDuration: '15 分钟', tips: '预印本需甄别未同行评审；核对原文', alternatives: ['只看综述/高被引'] },
+        { title: '读 1 篇摘要并记 3 条笔记', desc: '记录研究问题、方法、结论或局限各 1 条', amountOrDuration: '15 分钟', tips: '写到下方记录或文献笔记模块', alternatives: ['只读摘要和结论'] },
+        { title: '整理 1 个待验证问题', desc: `结合本周目标「${weeklyGoal}」写下 1 个可验证的小问题或下一步行动`, amountOrDuration: '5 分钟', tips: '越具体越好', alternatives: ['记 1 个不懂的术语待查'] },
+      ],
+      dailyTips: [
+        { title: '检索式与关键词', durationOrAmount: '5 分钟', keyPoint: `${kwRaw}` },
+        { title: '官方入口检索', durationOrAmount: '15 分钟', keyPoint: '核对原文与最新状态' },
+        { title: '读摘要记笔记', durationOrAmount: '15 分钟', keyPoint: '问题 / 方法 / 结论或局限' },
+      ],
+      safetyTips: [
+        '本地不虚构实时论文、影响因子或引用数据；检索结果以官方数据库和论文原文为准',
+        '预印本未经同行评审，引用前核对原文与发表状态',
+        '注意文献版权与数据合规，实验安全与伦理以所在机构规定为准',
+      ],
+      details: [
+        { heading: '检索式与入口', items: [`研究方向：${direction}；关键词：${kwRaw}`, `检索式示例：${query}`, 'arXiv：预印本更新快（注意未同行评审）', 'Google Scholar：综合搜索与引用追踪', 'PubMed：生物医学文献；知网：中文文献'] },
+        { heading: '今日阅读与笔记模板', items: ['今日阅读：1 篇最相关摘要/综述', '研究问题：____', '方法：____', '结论与局限：____', '待验证问题：____'] },
+      ],
+      alternatives: [
+        { title: '只看一篇综述', desc: '找一篇近期综述快速建立框架。', tips: [{ title: '搜综述', durationOrAmount: '10 分钟', keyPoint: '关键词 + 综述/Review' }] },
+        { title: '只记录一个问题', desc: '只找 1 个待验证问题并记下。', tips: [{ title: '提出问题', durationOrAmount: '5 分钟', keyPoint: '写成一句可验证的假设' }] },
+      ],
+      metrics: { items: [{ label: '研究方向', value: direction }, { label: '关键词', value: kwRaw }, { label: '今日阅读', value: '1 篇摘要' }, { label: '待验证问题', value: '1 个' }], dailyTarget: 4, unit: '项任务', track: 'tasks' },
+      recordFields: { placeholder: `如：关键词「${kwRaw}」，读 1 篇摘要，笔记 3 条，待验证问题…` },
+      userGoal: `${direction} ${kwRaw} ${weeklyGoal}`,
+    };
+  }
+
+  // —— 科研：实验 / 论文写作 ——
+  function buildResearchWritePlan(inputs) {
+    const topic = occVal(inputs, 'topic', '待填写课题');
+    const stage = occVal(inputs, 'stage', '实验设计');
+    const checklistMap = {
+      '实验设计': ['明确研究问题与假设', '确定变量、对照与样本量', '列出材料/设备/数据记录表', '检查安全与伦理审批要求', '预实验/小规模验证'],
+      '数据分析': ['整理原始数据并备份', '清洗异常值并记录处理规则', '选择合适统计/分析方法', '绘制关键图表', '记录可复现的分析步骤/代码'],
+      '论文写作': ['确定目标期刊/格式', '列提纲：引言/方法/结果/讨论', '先写方法与结果，再写引言与讨论', '检查图表与引用', '请合作者/导师审阅'],
+      '投稿': ['核对期刊投稿指南与格式', '准备投稿信/亮点摘要', '整理补充材料与数据声明', '检查作者贡献与利益冲突声明', '记录投稿系统与日期'],
+    };
+    const checklist = checklistMap[stage] || checklistMap['实验设计'];
+    return {
+      category: '科研推进',
+      conclusion: `课题「${topic}」· ${stage}：按检查清单逐项推进，今天完成 1 个 45 分钟专注块`,
+      cardConclusion: `课题「${topic}」· ${stage}：按检查清单逐项推进，今天完成 1 个 45 分钟专注块`,
+      cardReason: `按你填写的课题「${topic}」与阶段「${stage}」生成检查清单、时间块与待办`,
+      reasons: [`你填写了课题「${topic}」、阶段「${stage}」`, '按阶段拆成检查清单，先完成最关键的一项', '记录原始数据与步骤，保证可复现与可核验'],
+      tasks: [
+        { title: '确认本阶段最小产出', desc: `为「${topic}」的「${stage}」写下一个今天可验证的小产出`, amountOrDuration: '5 分钟', tips: '越具体越好', alternatives: ['只定一个 25 分钟目标'] },
+        { title: `${stage}·核心任务`, desc: checklist[0] + '；' + (checklist[1] || ''), amountOrDuration: '45 分钟', tips: '专注执行，卡住先记下', alternatives: ['用 25 分钟先做第一小步'] },
+        { title: '核对检查清单剩余项', desc: checklist.slice(2).join('；') || '整理记录与下一步', amountOrDuration: `${Math.max(10, (checklist.length - 2) * 5)} 分钟`, tips: '逐项打勾，缺项标记待补', alternatives: ['先核对与今天产出相关的一项'] },
+        { title: '记录结果与下一步', desc: '记录数据/问题/结论，写下明天从哪继续', amountOrDuration: '10 分钟', tips: '保存原始记录并备份', alternatives: ['写一句下一步提醒'] },
+      ],
+      dailyTips: [
+        { title: '定最小产出', durationOrAmount: '5 分钟', keyPoint: `${stage}可验证成果` },
+        { title: '专注块', durationOrAmount: '45 分钟', keyPoint: '手机静音，只做一件' },
+        { title: '检查清单与记录', durationOrAmount: '10 分钟', keyPoint: '逐项打勾，记录下一步' },
+      ],
+      safetyTips: ['实验操作遵守实验室安全规范与伦理要求，不单独进行危险操作', '数据与代码定期备份，保留原始记录以便核验', '写作引用他人成果需核对原文并规范引用，AI 生成内容需人工核验'],
+      details: [
+        { heading: `${stage}·检查清单（课题：${topic}）`, items: checklist },
+        { heading: '时间块与记录', items: ['今天安排 1 个 45 分钟专注块', '记录本轮产出、卡点与下一步', '每周回顾进度与待验证问题'] },
+      ],
+      alternatives: [
+        { title: '25 分钟迷你块', desc: '状态不好时先用 25 分钟开始。', tips: [{ title: '25 分钟起步', durationOrAmount: '25 分钟', keyPoint: '只做一个小步骤' }] },
+        { title: '先整理数据/文献', desc: '不想做难任务时，先整理数据或读文献。', tips: [{ title: '整理已有结果', durationOrAmount: '30 分钟', keyPoint: '整理清楚也是进展' }] },
+      ],
+      metrics: { items: [{ label: '课题', value: topic }, { label: '阶段', value: stage }, { label: '今日专注块', value: '1 个' }, { label: '清单项', value: `${checklist.length} 项` }], dailyTarget: 4, unit: '项任务', track: 'tasks' },
+      recordFields: { placeholder: `如：${topic}·${stage}，完成___，记录/卡点…` },
+      userGoal: `${topic} ${stage}`,
+    };
+  }
+
+  // —— 上班族 / 自由职业 / 其他：今日日程拆解 ——
+  function buildDayPlan(inputs) {
+    const topTask = occVal(inputs, 'topTask', '今天最重要的一件事');
+    const hours = occVal(inputs, 'availableHours', '4~6 小时');
+    const fixed = occVal(inputs, 'fixedItems', '');
+    return {
+      category: '日程规划',
+      conclusion: `今日日程拆解：上午先用 45 分钟推进「${topTask}」，杂事集中到下午处理，下班前 10 分钟复盘`,
+      cardConclusion: `今日日程拆解：上午先用 45 分钟推进「${topTask}」，杂事集中到下午处理，下班前 10 分钟复盘`,
+      cardReason: `按你填写的「${topTask} · 可用 ${hours}」生成时间块与待办拆解${fixed ? '（固定日程：' + fixed + '）' : ''}`,
+      reasons: [`你填写了今日最重要事项「${topTask}」、可用时间「${hours}」`, '先安排最重要的事，杂事集中处理，避免被消息切碎', fixed ? `已考虑固定日程：${fixed}` : '固定会议/日程可填在输入框里，生成时自动避开'],
+      tasks: [
+        { title: '定好今日 3 件事', desc: `最重要：「${topTask}」；再选 2 件次要事项`, amountOrDuration: '5 分钟', tips: '只写 3 件，避免贪多', alternatives: ['只定最重要的一件事'] },
+        { title: '上午 45 分钟深度工作块', desc: `关消息，只推进「${topTask}」`, amountOrDuration: '45 分钟', tips: fixed ? `避开固定日程：${fixed}` : '选一个不被打扰的时段', alternatives: ['先用 25 分钟起步'] },
+        { title: '集中处理消息与杂事', desc: '固定一个时段集中回消息、处理零碎事务，别边工作边回', amountOrDuration: '30 分钟', tips: '能 2 分钟做完的顺手做', alternatives: ['只先处理紧急的 2 件'] },
+        { title: '下班前复盘与列明日计划', desc: '写下今天完成了什么、明天的第一件事', amountOrDuration: '10 分钟', tips: '记录到下方', alternatives: ['只写一句明天的第一件事'] },
+      ],
+      dailyTips: [
+        { title: '定 3 件事', durationOrAmount: '5 分钟', keyPoint: `最重要：${topTask}` },
+        { title: '深度工作块', durationOrAmount: '45 分钟', keyPoint: '关消息，只做一件' },
+        { title: '下班前复盘', durationOrAmount: '10 分钟', keyPoint: '列明日第一件事' },
+      ],
+      safetyTips: ['日程别排太满，给通勤、吃饭和休息留出时间', '长时间对着屏幕每 45 分钟起身活动、远眺', '涉及重要承诺/合同/财务的决定，确认清楚后再回复'],
+      details: [
+        { heading: '今日时间块模板', items: [`上午：${topTask}（45 分钟深度块）${fixed ? '；固定日程：' + fixed : ''}`, '中午：吃饭+短暂休息，别边吃边工作', '下午：集中处理消息/杂事/沟通', '下班前 10 分钟：复盘+列明日第一件事'] },
+        { heading: '拆解技巧', items: ['把「' + topTask + '」拆成 2~3 个小步骤', '能 2 分钟做完的杂事立刻做或统一集中做', '给每件事设一个明确的结束条件'] },
+      ],
+      alternatives: [
+        { title: '半天冲刺版', desc: '只有半天时间就只保留最重要事项和复盘。', tips: [{ title: '半天日程', durationOrAmount: '半天', keyPoint: '只做最重要的一项+跟进消息' }] },
+        { title: '忙碌会议日版', desc: '会议多时只安排 1 个 25 分钟深 度块，其余时间处理会议事项。', tips: [{ title: '25 分钟深度块', durationOrAmount: '25 分钟', keyPoint: '会议间隙推进最重要事项' }] },
+      ],
+      metrics: { items: [{ label: '今日最重要', value: topTask }, { label: '可用时间', value: hours }, { label: '任务数', value: '4 项' }], dailyTarget: 4, unit: '项任务', track: 'tasks' },
+      recordFields: { placeholder: `如：完成「${topTask}」深度块，处理消息，复盘…` },
+      userGoal: `${topTask} ${hours}`,
+    };
+  }
+
+  // —— 上班族 / 自由职业 / 其他：周报复盘 ——
+  function buildWeeklyReviewPlan(inputs) {
+    const done = occVal(inputs, 'done', '待填写本周完成');
+    const blockers = occVal(inputs, 'blockers', '');
+    const nextWeek = occVal(inputs, 'nextWeek', '待填写下周重点');
+    return {
+      category: '周报复盘',
+      conclusion: `周报复盘：用「完成 → 问题 → 下周计划」三段写一页纸，重点突出「${done}」`,
+      cardConclusion: `周报复盘：用「完成 → 问题 → 下周计划」三段写一页纸，重点突出「${done}」`,
+      cardReason: `按你填写的本周完成「${done}」与下周重点「${nextWeek}」生成周报提纲与检查清单`,
+      reasons: [`你填写了本周完成「${done}」、下周重点「${nextWeek}」`, '周报三段式：结果先行、问题说清、下周可执行', blockers ? `已记录本周卡点：${blockers}` : '遇到卡点也建议写 1~2 条，方便复盘'],
+      tasks: [
+        { title: '整理本周完成事项', desc: `把「${done}」拆成 3~5 条带结果的条目`, amountOrDuration: '10 分钟', tips: '尽量用数字/结果描述', alternatives: ['只列 3 条最重要的'] },
+        { title: '记录问题与卡点', desc: blockers ? `整理：${blockers}` : '写下本周遇到的问题、原因和需要的支持', amountOrDuration: '5 分钟', tips: '说事实和影响，不抱怨', alternatives: ['只写 1 个最大卡点'] },
+        { title: '写出下周重点与计划', desc: `围绕「${nextWeek}」列 3 件下周要做的事和时间点`, amountOrDuration: '10 分钟', tips: '每件事可执行、可检查', alternatives: ['只定下周最重要的 2 件事'] },
+        { title: '写成一页周报并发送', desc: '合并成周报草稿，检查错别字和数字后发送/存档', amountOrDuration: '10 分钟', tips: '记录到下方并发送', alternatives: ['先把草稿发给同事/负责人看'] },
+      ],
+      dailyTips: [
+        { title: '整理本周完成', durationOrAmount: '10 分钟', keyPoint: `${done}` },
+        { title: '问题与卡点', durationOrAmount: '5 分钟', keyPoint: '事实 + 需要支持' },
+        { title: '下周重点', durationOrAmount: '10 分钟', keyPoint: `${nextWeek}` },
+      ],
+      safetyTips: ['周报中涉及客户/同事隐私或敏感数据时注意脱敏与保密', '对外发送前核对数字与事实，避免夸大或误报', '需要跨部门协作的事项提前沟通，别只在周报里“提需求”'],
+      details: [
+        { heading: '周报三段式模板', items: [`一、本周完成：${done}（列结果与数字）`, `二、问题与卡点：${blockers || '待补充'}`, `三、下周计划：${nextWeek}（列出 3 件事+时间点）`] },
+        { heading: '写好周报的技巧', items: ['结果先行：先说做成了什么，再说过程', '数字化：数量、进度、时间节点', '问题要带所需支持或下一步方案'] },
+      ],
+      alternatives: [
+        { title: '3 行极简周报', desc: '时间紧就写 3 行：完成/问题/下周。', tips: [{ title: '3 行周报', durationOrAmount: '5 分钟', keyPoint: '每段 1 句话' }] },
+        { title: '只写问题解决', desc: '这周主要在解决问题，就围绕问题-原因-进展来写。', tips: [{ title: '问题复盘', durationOrAmount: '10 分钟', keyPoint: '事实·原因·下一步' }] },
+      ],
+      metrics: { items: [{ label: '本周完成', value: done }, { label: '下周重点', value: nextWeek }, { label: '结构', value: '完成/问题/下周计划' }], dailyTarget: 4, unit: '项任务', track: 'tasks' },
+      recordFields: { placeholder: `如：周报已发送，本周完成「${done}」，下周重点…` },
+      userGoal: `${done} ${blockers} ${nextWeek}`,
+    };
+  }
+
+  const OCCUPATION_MODULE_SPECS = {
+    teacher: [
+      { moduleId: 'prepare_lesson', title: '备课助手', icon: 'note', color: '#60798C', subtitle: '输入年级/学科/课题，生成课堂流程、提问、练习与分层作业',
+        inputFields: [
+          { key: 'grade', label: '教学年级', type: 'text', default: '初中/通用年级', placeholder: '如：初二' },
+          { key: 'subject', label: '学科', type: 'text', default: '通用学科', placeholder: '如：数学' },
+          { key: 'topic', label: '授课内容 / 课题', type: 'text', default: '本节课课题', placeholder: '如：勾股定理' },
+          { key: 'minutes', label: '课时时长（分钟）', type: 'number', default: '45', placeholder: '默认 45' },
+          { key: 'method', label: '教学方式', type: 'select', options: ['讲练结合', '讲授', '小组探究', '复习课'], default: '讲练结合' },
+          { key: 'level', label: '学情 / 分层需求（可选）', type: 'text', default: '', placeholder: '如：基础较弱 / 需要拔高' },
+        ],
+        defaultPlan: '通用 45 分钟备课模板', generatePlan: buildLessonPlan },
+      { moduleId: 'classroom_mgmt', title: '课堂与班级管理', icon: 'heart', color: '#C77BC4', subtitle: '输入学段与问题场景，给出沟通步骤、话术与注意事项',
+        inputFields: [
+          { key: 'stage', label: '学段', type: 'select', options: ['小学', '初中', '高中', '中职'], default: '初中' },
+          { key: 'scene', label: '问题场景', type: 'select', options: ['学生走神', '课堂纪律', '家校沟通', '作业拖欠'], default: '学生走神' },
+          { key: 'note', label: '补充说明（可选）', type: 'text', default: '', placeholder: '如：最近一次月考后情绪低落' },
+        ],
+        defaultPlan: '通用沟通四步法', generatePlan: buildClassroomPlan },
+    ],
+    student: [
+      { moduleId: 'paper_search', title: '论文查找', icon: 'note', color: '#4C8C7A', subtitle: '输入专业/主题/截止时间/篇幅，生成检索式、入口、阅读与提纲',
+        inputFields: [
+          { key: 'major', label: '专业（可选）', type: 'text', default: '', placeholder: '如：计算机科学' },
+          { key: 'topic', label: '论文主题 / 关键词', type: 'text', default: '研究主题', placeholder: '如：大语言模型 教育应用' },
+          { key: 'deadline', label: '截止时间', type: 'text', default: '本周', placeholder: '如：两周后 / 6月15日' },
+          { key: 'lengthType', label: '论文类型 / 篇幅', type: 'select', options: ['课程论文', '文献综述', '毕业论文', '期刊论文'], default: '课程论文' },
+          { key: 'needs', label: '需要（可选）', type: 'text', default: '', placeholder: '如：需要研究方法 / 创新点' },
+        ],
+        defaultPlan: '通用检索式 + 阅读提纲', generatePlan: buildPaperSearchPlan },
+      { moduleId: 'exam_plan', title: '备考计划', icon: 'school', color: '#60798C', subtitle: '输入科目/考试时间/每天时长，生成阶段计划与今日任务',
+        inputFields: [
+          { key: 'subject', label: '科目 / 考试', type: 'text', default: '本阶段考试科目', placeholder: '如：考研英语 / 高数' },
+          { key: 'examDate', label: '考试日期 / 剩余天数', type: 'text', default: '30天后', placeholder: '如：30天 / 2027-01-10' },
+          { key: 'dailyMinutes', label: '每天可用时长（分钟）', type: 'number', default: '60', placeholder: '默认 60' },
+        ],
+        defaultPlan: '30 天三阶段备考模板', generatePlan: buildExamPlanOcc },
+    ],
+    lawyer: [
+      { moduleId: 'case_timeline', title: '案件梳理 · 时间线', icon: 'check', color: '#5C7A8A', subtitle: '输入案由/阶段/争议焦点/待核实证据，生成时间线与下一步',
+        inputFields: [
+          { key: 'caseType', label: '案由', type: 'text', default: '待填写案由', placeholder: '如：民间借贷纠纷' },
+          { key: 'stage', label: '案件阶段', type: 'select', options: ['接案评估', '立案准备', '庭前准备', '庭审', '判决后/执行'], default: '庭前准备' },
+          { key: 'dispute', label: '核心争议', type: 'text', default: '待梳理核心争议', placeholder: '如：借款是否实际交付' },
+          { key: 'evidence', label: '待核实证据（可选）', type: 'text', default: '', placeholder: '如：转账记录 / 借条原件' },
+        ],
+        defaultPlan: '通用案件时间线与证据清单模板', generatePlan: buildCaseTimelinePlan },
+      { moduleId: 'law_search', title: '法规与判例检索', icon: 'note', color: '#5C7A8A', subtitle: '输入领域/关键词/问题，生成检索式与官方数据库入口',
+        inputFields: [
+          { key: 'field', label: '法律领域', type: 'select', options: ['合同纠纷', '民间借贷', '劳动纠纷', '婚姻家事', '侵权责任', '公司与合规', '其他'], default: '合同纠纷' },
+          { key: 'keyword', label: '关键词', type: 'text', default: '待填写关键词', placeholder: '如：违约金 调整' },
+          { key: 'question', label: '具体问题（可选）', type: 'text', default: '', placeholder: '如：违约金过高如何调整' },
+        ],
+        defaultPlan: '通用检索式与官方入口', generatePlan: buildLawSearchPlan },
+      { moduleId: 'doc_checklist', title: '文书与庭审准备', icon: 'note', color: '#8A7D6B', subtitle: '输入文书类型/案件要点，生成结构提纲、检查清单与风险点',
+        inputFields: [
+          { key: 'docType', label: '文书类型', type: 'select', options: ['起诉状', '答辩状', '代理词', '庭审提纲', '证据目录', '其他文书'], default: '起诉状' },
+          { key: 'points', label: '案件要点', type: 'text', default: '待填写案件要点', placeholder: '如：请求返还借款及利息' },
+        ],
+        defaultPlan: '通用文书结构提纲与核对清单', generatePlan: buildDocPrepPlan },
+    ],
+    researcher: [
+      { moduleId: 'field_watch', title: '领域追踪与阅读', icon: 'sun', color: '#6B57D6', subtitle: '输入研究方向/关键词/本周目标，生成检索式与今日阅读计划',
+        inputFields: [
+          { key: 'direction', label: '研究方向', type: 'text', default: '待填写研究方向', placeholder: '如：大模型推理加速' },
+          { key: 'keyword', label: '关键词', type: 'text', default: '', placeholder: '如：LLM reasoning' },
+          { key: 'weeklyGoal', label: '本周目标', type: 'select', options: ['读论文', '实验', '写作', '投稿'], default: '读论文' },
+        ],
+        defaultPlan: '通用检索式 + 今日阅读 + 笔记模板', generatePlan: buildFieldWatchPlan },
+      { moduleId: 'research_write', title: '实验 / 论文写作', icon: 'fitness', color: '#60798C', subtitle: '输入课题/阶段，生成检查清单、时间块与待办',
+        inputFields: [
+          { key: 'topic', label: '课题 / 论文题目', type: 'text', default: '待填写课题', placeholder: '如：钙钛矿稳定性研究' },
+          { key: 'stage', label: '当前阶段', type: 'select', options: ['实验设计', '数据分析', '论文写作', '投稿'], default: '实验设计' },
+        ],
+        defaultPlan: '通用科研阶段检查清单', generatePlan: buildResearchWritePlan },
+    ],
+    office: [
+      { moduleId: 'day_plan', title: '今日日程拆解', icon: 'check', color: '#4C8C7A', subtitle: '输入今日最重要事项/可用时间，生成时间块与待办拆解',
+        inputFields: [
+          { key: 'topTask', label: '今天最重要的一件事', type: 'text', default: '今天最重要的一件事', placeholder: '如：完成项目方案初稿' },
+          { key: 'availableHours', label: '可用时间', type: 'select', options: ['2~4 小时', '4~6 小时', '6~8 小时'], default: '4~6 小时' },
+          { key: 'fixedItems', label: '固定日程（可选）', type: 'text', default: '', placeholder: '如：10:00 周会 / 14:00 客户沟通' },
+        ],
+        defaultPlan: '通用日程拆解模板', generatePlan: buildDayPlan },
+      { moduleId: 'weekly_review', title: '周报复盘', icon: 'note', color: '#60798C', subtitle: '输入本周完成/卡点/下周重点，生成一页周报提纲',
+        inputFields: [
+          { key: 'done', label: '本周完成', type: 'text', default: '待填写本周完成', placeholder: '如：完成方案评审并上线' },
+          { key: 'blockers', label: '问题与卡点（可选）', type: 'text', default: '', placeholder: '如：数据接口延迟' },
+          { key: 'nextWeek', label: '下周重点', type: 'text', default: '待填写下周重点', placeholder: '如：完成二期开发' },
+        ],
+        defaultPlan: '周报三段式模板', generatePlan: buildWeeklyReviewPlan },
+    ],
+    freelance: [
+      { moduleId: 'day_plan', title: '今日日程拆解', icon: 'check', color: '#4C8C7A', subtitle: '输入今日最重要事项/可用时间，生成时间块与待办拆解',
+        inputFields: [
+          { key: 'topTask', label: '今天最重要的一件事', type: 'text', default: '今天最重要的一件事', placeholder: '如：交付设计稿初稿' },
+          { key: 'availableHours', label: '可用时间', type: 'select', options: ['2~4 小时', '4~6 小时', '6~8 小时'], default: '4~6 小时' },
+          { key: 'fixedItems', label: '固定日程（可选）', type: 'text', default: '', placeholder: '如：15:00 客户视频沟通' },
+        ],
+        defaultPlan: '通用日程拆解模板', generatePlan: buildDayPlan },
+      { moduleId: 'weekly_review', title: '周报复盘', icon: 'note', color: '#60798C', subtitle: '输入本周完成/卡点/下周重点，生成一页周报提纲',
+        inputFields: [
+          { key: 'done', label: '本周完成', type: 'text', default: '待填写本周完成', placeholder: '如：完成两个项目交付' },
+          { key: 'blockers', label: '问题与卡点（可选）', type: 'text', default: '', placeholder: '如：回款延迟' },
+          { key: 'nextWeek', label: '下周重点', type: 'text', default: '待填写下周重点', placeholder: '如：联系新客户/推进报价' },
+        ],
+        defaultPlan: '周报三段式模板', generatePlan: buildWeeklyReviewPlan },
+    ],
+    other: [
+      { moduleId: 'day_plan', title: '今日日程拆解', icon: 'check', color: '#4C8C7A', subtitle: '输入今日最重要事项/可用时间，生成时间块与待办拆解',
+        inputFields: [
+          { key: 'topTask', label: '今天最重要的一件事', type: 'text', default: '今天最重要的一件事', placeholder: '如：完成学习计划' },
+          { key: 'availableHours', label: '可用时间', type: 'select', options: ['2~4 小时', '4~6 小时', '6~8 小时'], default: '4~6 小时' },
+          { key: 'fixedItems', label: '固定日程（可选）', type: 'text', default: '', placeholder: '如：预约 / 上课' },
+        ],
+        defaultPlan: '通用日程拆解模板', generatePlan: buildDayPlan },
+      { moduleId: 'weekly_review', title: '周报复盘', icon: 'note', color: '#60798C', subtitle: '输入本周完成/卡点/下周重点，生成一页周报提纲',
+        inputFields: [
+          { key: 'done', label: '本周完成', type: 'text', default: '待填写本周完成', placeholder: '如：读完两本书' },
+          { key: 'blockers', label: '问题与卡点（可选）', type: 'text', default: '', placeholder: '如：时间安排太散' },
+          { key: 'nextWeek', label: '下周重点', type: 'text', default: '待填写下周重点', placeholder: '如：完成课程作业' },
+        ],
+        defaultPlan: '周报三段式模板', generatePlan: buildWeeklyReviewPlan },
+    ],
+  };
+
+  function buildOccupationSpecModule(occupationId, spec, inputs) {
+    const normalized = {};
+    (spec.inputFields || []).forEach(f => { normalized[f.key] = occVal(inputs, f.key, f.default || ''); });
+    const raw = spec.generatePlan(normalized);
+    const now = new Date().toISOString();
+    const p = finalizeCustomPlan(Object.assign({
+      type: 'habit', name: spec.title, title: spec.title, category: spec.category || '职业模块',
+      icon: spec.icon || 'star', color: spec.color || '#0E7490', keywords: [spec.title, occupationId],
+    }, raw), { name: spec.title, userGoal: raw.userGoal || spec.title, text: spec.title });
+    p.occupationId = occupationId;
+    p.presetId = spec.moduleId;
+    p.planVersion = 2;
+    if (spec.subtitle) p.subtitle = spec.subtitle;
+    if (spec.lookup) p.lookup = spec.lookup;
+    return {
+      id: 'occ_' + occupationId + '_' + spec.moduleId,
+      presetId: spec.moduleId, occupationId, presetVersion: 2,
+      name: spec.title, icon: spec.icon || p.icon || 'star', color: spec.color || p.color || '#0E7490',
+      category: p.category, subtitle: spec.subtitle || '',
+      inputFields: spec.inputFields || [], moduleInputs: normalized,
+      goalInput: '', plan: p, checkIns: {}, records: {}, taskDone: {},
+    };
+  }
+
+  // 根据职业模块 + 用户输入重新生成 ModulePlan（供弹窗“生成方案”按钮调用）
+  function generateOccupationModulePlan(occupationId, moduleId, inputs) {
+    const spec = (OCCUPATION_MODULE_SPECS[occupationId] || []).find(s => s.moduleId === moduleId);
+    if (!spec) return null;
+    const cm = buildOccupationSpecModule(occupationId, spec, inputs || {});
+    return { plan: cm.plan, inputs: cm.moduleInputs };
+  }
+
   // 预置职业模块（本质是 CustomModulePlan，统一引擎生成并缓存）
-  function buildOccupationPresetModules(occupationId) {
+  function buildOccupationPresetModulesBase(occupationId) {
     const now = new Date().toISOString();
     const mk = (presetId, def) => {
       const p = finalizeCustomPlan(Object.assign({
@@ -4778,6 +5458,30 @@
     return [];
   }
 
+  function buildOccupationPresetModules(occupationId) {
+    const base = buildOccupationPresetModulesBase(occupationId) || [];
+    const specs = OCCUPATION_MODULE_SPECS[occupationId] || [];
+    base.forEach(m => {
+      const sp = specs.find(x => x.moduleId === m.presetId);
+      if (sp) {
+        m.inputFields = sp.inputFields || [];
+        m.moduleInputs = m.moduleInputs || {};
+        m.subtitle = sp.subtitle || '';
+        m.name = sp.title || m.name;
+        m.icon = sp.icon || m.icon;
+        m.color = sp.color || m.color;
+        if (m.plan) { m.plan.name = sp.title || m.plan.name; m.plan.title = sp.title || m.plan.title; m.plan.subtitle = sp.subtitle || m.plan.subtitle; }
+      }
+      m.presetVersion = 2;
+    });
+    specs.forEach(sp => {
+      if (!base.some(m => m.presetId === sp.moduleId)) {
+        base.push(buildOccupationSpecModule(occupationId, sp, {}));
+      }
+    });
+    return base;
+  }
+
   global.WisdomData = {
     MODULE_REGISTRY,
     MEAL_PLANS,
@@ -4824,6 +5528,8 @@
     getOccupationPreset,
     buildOccupationGreeting,
     buildOccupationPresetModules,
+    OCCUPATION_MODULE_SPECS,
+    generateOccupationModulePlan,
     buildTaskBrief,
     buildSleepPlan,
     analyzeScreenSleep,
