@@ -4209,7 +4209,7 @@
       ] },
     { id: 'student', name: '学生', icon: 'note', color: '#4C8C7A', desc: '课表、作业考试、论文查找与学习专注',
       moduleOrder: ['work', 'tasks', 'memo', 'sleep', 'weather', 'fitness', 'meals', 'entertainment', 'sports', 'medicine', 'period', 'wardrobe'],
-      cardOrder: ['work', 'preset:paper_search', 'preset:study_focus', 'tasks', 'memo', 'sleep', 'weather', 'fitness', 'meals', 'entertainment', 'sports', 'medicine', 'period', 'wardrobe'],
+      cardOrder: ['work', 'preset:paper_search', 'preset:study_focus', 'preset:exam_countdown', 'tasks', 'memo', 'sleep', 'weather', 'fitness', 'meals', 'entertainment', 'sports', 'medicine', 'period', 'wardrobe'],
       defaultEnabled: ['work', 'tasks', 'memo', 'sleep', 'weather', 'fitness'],
       tasksTemplate: [
         { title: '完成今日作业（先列清单）', priority: 1 },
@@ -4236,6 +4236,21 @@
       ] },
   ];
 
+  // 配置补全：occupationId 与首页欢迎语模板
+  OCCUPATION_PRESETS.forEach(o => {
+    o.occupationId = o.id;
+    const tmpl = {
+      teacher: '{name}老师，今天 {slots} 节课，{pending} 项待办',
+      student: '{name}同学，今天 {slots} 节课，{pending} 项待办',
+      lawyer: '{name}律师，今天 {pending} 项案件待办',
+      researcher: '{name}，今天 {pending} 项科研待办',
+      freelance: '{name}，今天有 {pending} 项待办',
+      office: '{greeting}，{name}，今天 {pending} 项待办',
+      other: '{greeting}，{name}，今天 {pending} 项待办',
+    };
+    o.welcomeTemplate = tmpl[o.id] || '{greeting}，{name}';
+  });
+
   function getOccupationPreset(id) {
     return OCCUPATION_PRESETS.find(o => o.id === id) || OCCUPATION_PRESETS.find(o => o.id === 'office');
   }
@@ -4247,14 +4262,16 @@
     const pending = Array.isArray(state.tasks) ? state.tasks.filter(t => !t.done).length : 0;
     let slots = 0;
     try { slots = buildWorkPlan(state.work).todaySlots.length; } catch (_) {}
-    if (preset.id === 'teacher') return `${baseName}老师，今天 ${slots} 节课，${pending} 项待办`;
-    if (preset.id === 'student') return `${/同学$/.test(name) ? name : name + '同学'}，今天 ${slots} 节课，${pending} 项待办`;
-    if (preset.id === 'lawyer') return `${baseName}律师，今天 ${pending} 项案件待办`;
-    if (preset.id === 'researcher') return `${name}，今天 ${pending} 项科研待办`;
-    if (preset.id === 'freelance') return `${name}，今天有 ${pending} 项待办`;
     const hour = new Date().getHours();
-    const g = hour < 5 ? '这么晚还没休息' : hour < 11 ? '早安' : hour < 13 ? '中午好' : hour < 18 ? '下午好' : hour < 23 ? '晚上好' : '夜深了';
-    return `${g}，${name}`;
+    const greeting = hour < 5 ? '这么晚还没休息' : hour < 11 ? '早安' : hour < 13 ? '中午好' : hour < 18 ? '下午好' : hour < 23 ? '晚上好' : '夜深了';
+    const displayName = preset.id === 'teacher' || preset.id === 'lawyer'
+      ? baseName
+      : preset.id === 'student' ? (/同学$/.test(name) ? name : name + '同学') : name;
+    return String(preset.welcomeTemplate || '{greeting}，{name}')
+      .replace('{name}', displayName)
+      .replace('{greeting}', greeting)
+      .replace('{slots}', String(slots))
+      .replace('{pending}', String(pending));
   }
 
   // 预置职业模块（本质是 CustomModulePlan，统一引擎生成并缓存）
@@ -4411,6 +4428,38 @@
             metrics: { items: [{ label: '今日专注块', value: '1~2 个' }, { label: '每块时长', value: '25 分钟' }, { label: '休息', value: '5 分钟' }], dailyTarget: 4, unit: '项任务', track: 'tasks' },
             recordFields: { placeholder: '如：完成 2 个 25 分钟专注块，写完高数作业…' },
             userGoal: '学生学习专注',
+          },
+        }),
+        mk('exam_countdown', {
+          name: '作业与考试倒计时', icon: 'note', color: '#C08A52', category: '学习计划',
+          plan: {
+            conclusion: '先列出近 7 天所有作业与考试截止日期，给最近的一项设倒计时',
+            cardConclusion: '先列出近 7 天所有作业与考试截止日期，给最近的一项设倒计时',
+            cardReason: '把截止日期摆在明面上并设提醒，才不会临时熬夜赶工',
+            reasons: ['选择了「学生」职业，已为你准备作业/考试倒计时清单', '先看清所有截止日，再决定今天先做哪一项'],
+            tasks: [
+              { title: '列出近 7 天作业与考试', desc: '把所有作业、小测、考试的截止日期写下来', amountOrDuration: '10 分钟', tips: '以教务系统和老师通知为准', alternatives: ['只先记最急的 3 项'] },
+              { title: '给最近截止的一项设倒计时', desc: '把最近一项拆成 3 个小步骤并设手机提醒', amountOrDuration: '10 分钟', tips: '提前 1 天留出缓冲', alternatives: ['先设一个截止前一天提醒'] },
+              { title: '完成今天最紧急的作业', desc: '先做最近截止或今天到期的作业', amountOrDuration: '30 分钟', tips: '手机放远，专注完成', alternatives: ['先完成最容易拿分的一部分'] },
+              { title: '整理考试倒计时与复习清单', desc: '列出每门考试还剩几天和复习重点', amountOrDuration: '5 分钟', tips: '复习重点按章节列 3 条即可', alternatives: ['只给最没底的一门列复习清单'] },
+            ],
+            dailyTips: [
+              { title: '列截止日', durationOrAmount: '10 分钟', keyPoint: '近 7 天作业/考试' },
+              { title: '设倒计时提醒', durationOrAmount: '10 分钟', keyPoint: '最近一项拆 3 步' },
+              { title: '完成最紧急作业', durationOrAmount: '30 分钟', keyPoint: '手机放远' },
+            ],
+            safetyTips: ['截止时间、考试安排以教务系统和老师通知为准', '不要熬夜赶作业，留出检查和提交时间', '考试前准备好证件和考试用品，提前到场'],
+            details: [
+              { heading: '倒计时清单模板', items: ['事项名称｜截止时间｜剩余天数｜当前进度', '每项拆成 3 个小步骤', '截止前一天设为检查日'] },
+              { heading: '复习安排', items: ['优先复习最没把握的科目/章节', '用错题和笔记而不是从头看书', '考前 1 天只回顾重点和错题'] },
+            ],
+            alternatives: [
+              { title: '只做最急的三件事', desc: '时间紧就只列出最近 3 个截止日并逐个完成。', tips: [{ title: '抓最急的', durationOrAmount: '10 分钟', keyPoint: '只列 3 项并按截止时间排序' }] },
+              { title: '和同学互相提醒', desc: '和同学分工整理截止日期，互相提醒。', tips: [{ title: '互相提醒', durationOrAmount: '5 分钟', keyPoint: '把清单发到学习小组' }] },
+            ],
+            metrics: { items: [{ label: '今日任务', value: '4 项' }, { label: '重点', value: '截止日 · 倒计时 · 复习' }, { label: '原则', value: '以官方通知为准' }], dailyTarget: 4, unit: '项任务', track: 'tasks' },
+            recordFields: { placeholder: '如：列出 5 个截止日，完成高数作业，周四小测还剩 3 天…' },
+            userGoal: '学生作业与考试倒计时',
           },
         }),
       ];

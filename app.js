@@ -1228,12 +1228,14 @@
         state.customModules.push(pm);
       }
     });
-    // 待办为空时给职业默认模板
-    if ((!Array.isArray(state.tasks) || state.tasks.length === 0) && Array.isArray(preset.tasksTemplate)) {
-      const baseTs = Date.now();
+    // 零输入职业待办模板：标题不存在时补进待办（保留已有历史待办）
+    if (Array.isArray(preset.tasksTemplate)) {
       state.tasks = state.tasks || [];
+      const baseTs = Date.now();
       preset.tasksTemplate.forEach((t, i) => {
-        state.tasks.push({ id: 't_occ_' + baseTs + '_' + i, title: t.title, category: 'work', priority: t.priority || 2, done: false, dueAt: null });
+        if (!state.tasks.some(x => x.title === t.title)) {
+          state.tasks.push({ id: 't_occ_' + preset.id + '_' + baseTs + '_' + i, title: t.title, category: 'work', priority: t.priority || 2, done: false, dueAt: null });
+        }
       });
     }
     D.saveState(state);
@@ -1319,6 +1321,93 @@ JSON 格式：
       // 失败必须保留本地生成的方案
       toast('AI 增强失败，已保留本地生成的方案');
     }
+  }
+
+  /* 检索类模块：从自然语言需求中提取关键词（如“帮我找近一周大模型论文” → 大模型） */
+  function extractLookupKeyword(text) {
+    const q = String(text || '').trim();
+    const cleaned = q
+      .replace(/帮我|请|麻烦|搜索|检索|查找|找一下|找|查一下|查|一下|关于|相关|最近的|最近|近一周|近一月|最新的|最新|论文|文献|文章|资料|案例|法条|法规|看看|了解|的/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return cleaned || q;
+  }
+
+  /* 用关键词更新检索类 CustomModulePlan（更新结论/理由/任务，不编造具体内容） */
+  function patchLookupPlanWithKeyword(cm, kw, rawGoal) {
+    const plan = ensureCustomPlan(cm);
+    const k = String(kw || '').trim();
+    if (!k) return false;
+    cm.lookupKeyword = k;
+    cm.lookupKeywords = Array.isArray(cm.lookupKeywords) ? cm.lookupKeywords : [];
+    if (!cm.lookupKeywords.some(x => (typeof x === 'string' ? x : x.text) === k)) {
+      cm.lookupKeywords.unshift({ text: k, at: D.todayKey() });
+    }
+    const goal = String(rawGoal || k).trim();
+    const recent = /近一周|最近|最新|一周内/.test(goal) ? '近一周' : '';
+    const planType = plan.category === '法律检索' ? '法规/判例检索' : plan.category === '科研动态' ? '领域动态' : '论文检索';
+    plan.userGoal = goal;
+    plan.conclusion = `围绕「${k}」的${recent ? '近一周' : '今日'}${planType}计划：保存关键词 → 打开官方入口检索 → 筛选 2~3 条并核对原文 → 记录要点与疑问`;
+    plan.cardConclusion = plan.conclusion;
+    plan.reasons = [
+      `你提到「${goal}」，已按「${plan.category || cm.name}」方向生成${recent || '今日'}检索/阅读计划`,
+      ...(Array.isArray(plan.reasons) ? plan.reasons.slice(1) : []),
+    ];
+    if (plan.reasons.length < 2) plan.reasons.push('本地不编造实时论文/法条，检索结果以官方来源为准');
+    const tasks = Array.isArray(plan.tasks) ? plan.tasks.map(t => Object.assign({}, t)) : [];
+    if (tasks[0]) { tasks[0].title = '确定并保存检索关键词'; tasks[0].desc = `当前关键词：「${k}」，可补充同义词或英文词`; tasks[0].tips = '点击上方「保存关键词」可随时复用'; }
+    if (tasks[1]) { tasks[1].title = `用官方入口检索「${k}」`; tasks[1].desc = `${recent ? '按时间排序筛选' + recent + '发布/更新的内容' : '检索并筛选 2~3 条最相关的内容'}，核对原文与官方来源`; }
+    plan.tasks = tasks;
+    if (tasks.length) plan.dailyTips = tasks.slice(0, 3).map(t => ({ title: t.title, durationOrAmount: t.amountOrDuration || '', keyPoint: t.desc || t.tips || '' }));
+    plan.updatedAt = new Date().toISOString();
+    D.saveState(state);
+    return true;
+  }
+
+  /* 职业预置模块（非检索类）：用户输入需求后按规则更新推荐方案，保留职业属性与历史记录 */
+  function applyOccupationPresetGoal(cm, goalText) {
+    const plan = ensureCustomPlan(cm);
+    const g = String(goalText || '').trim();
+    const occ = cm.occupationId || state.occupationId || 'office';
+    plan.userGoal = g;
+    cm.goalInput = g;
+    let conclusion = '';
+    let newTasks = null;
+    if (occ === 'teacher' && /课|备课|上课|课件|教学|讲/.test(g)) {
+      conclusion = `按你的需求「${g}」：先定教学目标与重点，再准备课件/教案，课前检查设备并护嗓`;
+      newTasks = [
+        { title: '明确教学目标与重点', desc: '写下一节课学生要学会的 2~3 个重点', amountOrDuration: '10 分钟', tips: '围绕重点删繁就简', alternatives: ['参考往届教案快速调整'] },
+        { title: '准备课件 / 教案与练习', desc: '按目标准备讲授内容、例题或课堂活动', amountOrDuration: '20~30 分钟', tips: '留出互动或练习时间', alternatives: ['先准备核心 15 分钟内容'] },
+        { title: '检查教室设备与教具', desc: '提前 10 分钟到教室：投影/电脑/翻页笔/板书用品', amountOrDuration: '课前 10 分钟', tips: '带备用 U 盘或云端备份', alternatives: ['提前把课件同步到手机热点备用'] },
+        { title: '课前护嗓与状态准备', desc: '喝几口温水，做 3 次深呼吸，放慢语速进课堂', amountOrDuration: '5 分钟', tips: '课间也记得补水', alternatives: ['用扩音器减轻嗓音负担'] },
+      ];
+    } else if (occ === 'teacher' && /嗓|站|累|腿|肩|健康/.test(g)) {
+      conclusion = `按你的需求「${g}」：课间喝温水护嗓 + 踝泵伸展缓解久站，别硬扛`;
+    } else if (occ === 'lawyer' && /案件|期限|截止|证据|开庭/.test(g)) {
+      conclusion = `按你的需求「${g}」：先核对最紧急的期限，再检查对应证据与文书材料`;
+    } else if ((occ === 'researcher' || occ === 'student') && /论文|文献|读|笔记|摘要/.test(g)) {
+      conclusion = `按你的需求「${g}」：先定关键词，再读 1 篇摘要并记 3 条笔记`;
+    } else if ((occ === 'office' || occ === 'freelance' || occ === 'researcher' || occ === 'student') && /专注|拖延|效率|写不进去/.test(g)) {
+      conclusion = `按你的需求「${g}」：手机拿远，先做一个 25 分钟专注块，只做一件事`;
+    } else {
+      conclusion = `按你的需求「${g}」：今天先从下面任务里最小的一步开始`;
+    }
+    plan.conclusion = conclusion;
+    plan.cardConclusion = conclusion;
+    plan.reasons = [
+      `你提到「${g}」，已按「${plan.category || cm.name}」方向更新推荐方案`,
+      ...(Array.isArray(plan.reasons) ? plan.reasons.slice(1) : []),
+    ];
+    if (plan.reasons.length < 2) plan.reasons.push('方案已结合你的职业特点调整，可随时继续修改目标');
+    if (newTasks) {
+      plan.tasks = newTasks.map(t => Object.assign({ desc: '', tips: '', alternatives: [] }, t));
+      plan.dailyTips = plan.tasks.map(t => ({ title: t.title, durationOrAmount: t.amountOrDuration, keyPoint: t.tips || t.desc }));
+    }
+    plan.updatedAt = new Date().toISOString();
+    D.saveState(state);
+    renderModalContent();
+    renderAll();
+    toast(`已按你的需求更新「${cm.name}」方案 ✅`);
   }
 
   /* 检索类模块：可选的 AI 摘要（用户点击才调用一次，结果缓存并标注时间/核验提示；失败保留本地） */
@@ -3891,12 +3980,9 @@ JSON 格式：
             const inp = document.getElementById('custom-lookup-keyword');
             const kw = ((inp && inp.value) || '').trim();
             if (!kw) { toast('先输入检索关键词'); return; }
-            cm.lookupKeyword = kw;
-            cm.lookupKeywords = Array.isArray(cm.lookupKeywords) ? cm.lookupKeywords : [];
-            if (!cm.lookupKeywords.some(x => (typeof x === 'string' ? x : x.text) === kw)) cm.lookupKeywords.unshift({ text: kw, at: D.todayKey() });
-            D.saveState(state);
+            patchLookupPlanWithKeyword(cm, kw, kw);
             renderModalContent(); renderAll();
-            toast(`已保存关键词「${kw}」`);
+            toast(`已保存关键词「${kw}」并更新今日检索计划`);
           }
           return;
         }
@@ -3964,6 +4050,21 @@ JSON 格式：
           if (!goalText) { toast('先输入你的想法或目标，比如「减脂餐 乳糖不耐」「旅游成都3天」「练肩」'); return; }
           const plan0 = ensureCustomPlan(cm);
           const keepIcon = cm.icon || plan0.icon, keepColor = cm.color || plan0.color;
+          // 检索类职业模块：提取关键词，更新检索计划（不替换 lookup 元数据）
+          if (plan0.lookup) {
+            const kw = extractLookupKeyword(goalText);
+            if (patchLookupPlanWithKeyword(cm, kw, goalText)) {
+              cm.goalInput = goalText;
+              renderModalContent(); renderAll();
+              toast(`已按需求更新检索计划（关键词「${kw}」）✅`);
+            }
+            return;
+          }
+          // 职业预置模块：按需求与职业规则更新方案，保留 occupationId / presetId
+          if (plan0.presetId && plan0.occupationId) {
+            applyOccupationPresetGoal(cm, goalText);
+            return;
+          }
           if (plan0.type === 'scene' && plan0.sceneKey && plan0.sceneKey !== '通用规划') {
             const parsed = D.parseSceneGoalValues(plan0.sceneKey, goalText);
             const merged = Object.assign({}, plan0.sceneValues || {}, parsed);
