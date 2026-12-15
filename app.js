@@ -1594,10 +1594,11 @@ JSON 格式：
   }
 
   /* 生成可分享的跑步海报（Canvas → PNG） */
-  function drawRunPosterCanvas(snap) {
-    const c = document.createElement('canvas');
+  function drawRunPosterCanvas(snap, targetCanvas, progress = 1) {
+    const c = targetCanvas || document.createElement('canvas');
     c.width = 720; c.height = 1080;
     const ctx = c.getContext('2d');
+    const pt = Math.max(0, Math.min(1, Number(progress) || 0));
     const W = 720, H = 1080;
     const FONT = "'PingFang SC','Microsoft YaHei UI','Microsoft YaHei',sans-serif";
     const rr = (x, y, w, h, r) => {
@@ -1635,7 +1636,7 @@ JSON 格式：
     ctx.fillText('个人智慧平台 · 跑步监测', W - 72 - ctx.measureText('个人智慧平台 · 跑步监测').width, 112);
 
     // 距离大数字
-    const km = ((snap.distanceM || 0) / 1000).toFixed(2);
+    const km = ((snap.distanceM || 0) * pt / 1000).toFixed(2);
     ctx.textAlign = 'center';
     ctx.fillStyle = '#E0653A';
     ctx.font = `800 136px ${FONT}`;
@@ -1649,10 +1650,10 @@ JSON 格式：
     ctx.fillText('总里程', W / 2, 404);
 
     // 三个统计卡片
-    const estKcal = Math.round((snap.distanceM || 0) / 1000 * 60);
+    const estKcal = Math.round((snap.distanceM || 0) / 1000 * 60 * pt);
     const stats = [
-      { label: '用时', value: runFmtTime(snap.durationSec || 0) },
-      { label: '平均配速', value: runFmtPace(snap.paceSecPerKm || 0) + '/km' },
+      { label: '用时', value: runFmtTime((snap.durationSec || 0) * pt) },
+      { label: '平均配速', value: pt < 0.35 ? "--'--\"" : runFmtPace(snap.paceSecPerKm || 0) + '/km' },
       { label: '消耗', value: estKcal + ' 千卡' },
     ];
     const bw = (W - 144 - 32) / 3;
@@ -1696,17 +1697,33 @@ JSON 格式：
       const cx = (minLng + maxLng) / 2, cy = (minLat + maxLat) / 2;
       const tx = p => mx + mw / 2 + (p.lng - cx) * scale;
       const ty = p => my + mh / 2 - (p.lat - cy) * scale;
+      const N = pts.length;
+      const cum = [0];
+      for (let i = 1; i < N; i++) cum.push(cum[i - 1] + D.haversineMeters(pts[i - 1].lat, pts[i - 1].lng, pts[i].lat, pts[i].lng));
+      const totalLen = cum[N - 1] || 1;
+      const targetLen = totalLen * pt;
       ctx.strokeStyle = '#E0653A';
       ctx.lineWidth = 6; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
       ctx.beginPath();
-      pts.forEach((p, i) => { const X = tx(p), Y = ty(p); if (i === 0) ctx.moveTo(X, Y); else ctx.lineTo(X, Y); });
+      ctx.moveTo(tx(pts[0]), ty(pts[0]));
+      let tip = pts[0];
+      for (let i = 1; i < N; i++) {
+        if (cum[i] <= targetLen) { ctx.lineTo(tx(pts[i]), ty(pts[i])); tip = pts[i]; }
+        else {
+          const seg = (cum[i] - cum[i - 1]) || 1;
+          const f = Math.max(0, Math.min(1, (targetLen - cum[i - 1]) / seg));
+          const lp = { lat: pts[i - 1].lat + (pts[i].lat - pts[i - 1].lat) * f, lng: pts[i - 1].lng + (pts[i].lng - pts[i - 1].lng) * f };
+          ctx.lineTo(tx(lp), ty(lp)); tip = lp; break;
+        }
+      }
       ctx.stroke();
-      const s = pts[0], e = pts[pts.length - 1];
+      const s = pts[0], e = pts[N - 1];
       ctx.fillStyle = '#10b981'; ctx.beginPath(); ctx.arc(tx(s), ty(s), 9, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#ef4444'; ctx.beginPath(); ctx.arc(tx(e), ty(e), 9, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = pt >= 0.999 ? '#ef4444' : '#E0653A';
+      ctx.beginPath(); ctx.arc(tx(tip), ty(tip), 8, 0, Math.PI * 2); ctx.fill();
       ctx.font = `700 16px ${FONT}`;
       ctx.fillStyle = '#047857'; ctx.fillText('起', tx(s), ty(s) + 28);
-      ctx.fillStyle = '#b91c1c'; ctx.fillText('终', tx(e), ty(e) + 28);
+      if (pt >= 0.999) { ctx.fillStyle = '#b91c1c'; ctx.fillText('终', tx(e), ty(e) + 28); }
     } else {
       ctx.fillStyle = '#9ca3af'; ctx.font = `500 22px ${FONT}`;
       ctx.fillText('暂无轨迹数据', mx + mw / 2, my + mh / 2);
@@ -1723,6 +1740,25 @@ JSON 格式：
     ctx.fillStyle = '#9ca3af'; ctx.font = `500 20px ${FONT}`;
     ctx.fillText('个人智慧平台 · 跑步监测', W / 2, 1048);
     return c;
+  }
+
+  let runPosterRaf = null;
+  function cancelRunPosterAnim() { if (runPosterRaf) cancelAnimationFrame(runPosterRaf); runPosterRaf = null; }
+  function animateRunPosterPreview() {
+    cancelRunPosterAnim();
+    const cvs = document.getElementById('run-poster-canvas');
+    if (!cvs) return;
+    const snap = getRunSnapshot() || { date: D.todayKey(), durationSec: 0, distanceM: 0, paceSecPerKm: 0, points: [] };
+    const start = performance.now();
+    const dur = 1150;
+    const tick = (now) => {
+      if (!document.getElementById('run-poster-canvas')) { runPosterRaf = null; return; }
+      const tt = Math.min(1, (now - start) / dur);
+      const e = 1 - Math.pow(1 - tt, 3);
+      drawRunPosterCanvas(snap, cvs, e);
+      if (tt < 1) runPosterRaf = requestAnimationFrame(tick); else runPosterRaf = null;
+    };
+    runPosterRaf = requestAnimationFrame(tick);
   }
 
   function runPosterBlob(snap) {
@@ -1928,6 +1964,8 @@ JSON 格式：
     activeModal = null;
     document.body.classList.remove('modal-open');
     $('#modal-backdrop').classList.add('hidden');
+    cancelDailyPosterAnim();
+    cancelRunPosterAnim();
     if (fitnessTimer.interval) {
       clearInterval(fitnessTimer.interval);
       fitnessTimer.interval = null;
@@ -1937,6 +1975,8 @@ JSON 格式：
 
   function renderModalContent() {
     if (!activeModal) return;
+    cancelDailyPosterAnim();
+    cancelRunPosterAnim();
     const titleWrap = $('#modal-title-wrap');
     const body = $('#modal-body');
     const today = D.todayKey();
@@ -2679,6 +2719,7 @@ JSON 格式：
 
         <div class="detail-section">
           <h4>成绩海报（可保存 / 分享）</h4>
+          <canvas id="run-poster-canvas" width="720" height="1080" class="poster-preview" style="max-width:220px;width:100%;margin:0 auto 12px;display:block;"></canvas>
           <div class="pill-row">
             <button type="button" class="glass-btn accent" data-action="run-poster">📸 保存海报图片</button>
             <button type="button" class="glass-btn" data-action="run-share">📤 分享给朋友</button>
@@ -2698,6 +2739,7 @@ JSON 格式：
           </div>
         ` : ''}
       `;
+      setTimeout(animateRunPosterPreview, 30);
       return;
     }
 
@@ -3009,14 +3051,14 @@ JSON 格式：
       titleWrap.innerHTML = `${iconChipHtml('star', '#6B57D6')}<div><div style="font-size:16px;font-weight:750;">今日液态玻璃复盘胶囊</div><div style="font-size:12px;color:var(--text-secondary);">${today} · 自动生成</div></div>`;
       body.innerHTML = `
         <div class="detail-section" style="text-align:center;">
-          <canvas id="daily-poster-canvas" width="760" height="460" class="poster-preview"></canvas>
+          <canvas id="daily-poster-canvas" width="760" height="520" class="poster-preview"></canvas>
           <div style="display:flex;justify-content:center;gap:10px;margin-top:14px;flex-wrap:wrap;">
             <button type="button" class="glass-btn accent" data-action="save-poster">保存复盘卡片 (PNG)</button>
             <button type="button" class="glass-btn" data-action="open-zen">进入心流专注 ›</button>
           </div>
         </div>
       `;
-      setTimeout(() => drawPosterCanvas(pulse, sp, brief, moodLabels[moodKey] || '😌 平静'), 20);
+      animateDailyPoster(pulse, sp, brief, moodLabels[moodKey] || '😌 平静');
       return;
     }
 
@@ -3722,6 +3764,16 @@ JSON 格式：
         if (act === 'save-poster') {
           const cvs = $('#daily-poster-canvas');
           if (cvs && cvs.toDataURL) {
+            // 保存前重绘最终帧，避免截到动画中间状态
+            try {
+              const dd = D.computeDailyPulse(state);
+              const ssp = D.buildSleepPlan(state.sleep);
+              const bbrief = D.buildDailyAiBrief(state);
+              const mk = (state.moods && state.moods[today]) || 'calm';
+              const ml = { calm: '😌 平静', energy: '⚡ 元气', focus: '🔥 专注', sleepy: '😴 犯困', low: '🌧 低落' };
+              cancelDailyPosterAnim();
+              drawPosterCanvas(dd, ssp, bbrief, ml[mk] || '😌 平静', 1);
+            } catch (_) {}
             const a = document.createElement('a');
             a.href = cvs.toDataURL('image/png');
             a.download = `wisdom-recap-${today}.png`;
@@ -4552,65 +4604,136 @@ JSON 格式：
   }
 
   /* ---------- 今日玻璃日结海报 Canvas 绘制 ---------- */
-  function drawPosterCanvas(pulse, sp, brief, moodLabel) {
+  let posterRaf = null;
+  function cancelDailyPosterAnim() { if (posterRaf) cancelAnimationFrame(posterRaf); posterRaf = null; }
+  function animateDailyPoster(pulse, sp, brief, moodLabel) {
+    cancelDailyPosterAnim();
+    const start = performance.now();
+    const dur = 1200;
+    const tick = (now) => {
+      if (!document.getElementById('daily-poster-canvas')) { posterRaf = null; return; }
+      const tt = Math.min(1, (now - start) / dur);
+      const e = 1 - Math.pow(1 - tt, 3);
+      drawPosterCanvas(pulse, sp, brief, moodLabel, e);
+      if (tt < 1) posterRaf = requestAnimationFrame(tick); else posterRaf = null;
+    };
+    posterRaf = requestAnimationFrame(tick);
+  }
+
+  function drawPosterCanvas(pulse, sp, brief, moodLabel, progress = 1) {
     const cvs = $('#daily-poster-canvas');
     if (!cvs || !cvs.getContext) return;
     const ctx = cvs.getContext('2d');
     const W = cvs.width, H = cvs.height;
+    const pt = Math.max(0, Math.min(1, Number(progress) || 0));
     const g = ctx.createLinearGradient(0, 0, W, H);
     g.addColorStop(0, '#eef3fb');
     g.addColorStop(0.5, '#f6efff');
     g.addColorStop(1, '#e7f8f7');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, W, H);
-
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
     const drawBlob = (x, y, r, color) => {
       const rg = ctx.createRadialGradient(x, y, 0, x, y, r);
-      rg.addColorStop(0, color);
-      rg.addColorStop(1, 'rgba(255,255,255,0)');
-      ctx.fillStyle = rg;
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fill();
+      rg.addColorStop(0, color); rg.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
     };
     drawBlob(120, 90, 220, 'rgba(139,123,255,0.32)');
     drawBlob(650, 380, 240, 'rgba(56,189,248,0.28)');
-
     ctx.fillStyle = 'rgba(255,255,255,0.74)';
     ctx.strokeStyle = 'rgba(255,255,255,0.95)';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    if (ctx.roundRect) ctx.roundRect(36, 36, W - 72, H - 72, 28);
-    else ctx.rect(36, 36, W - 72, H - 72);
-    ctx.fill();
-    ctx.stroke();
+    if (ctx.roundRect) ctx.roundRect(36, 36, W - 72, H - 72, 28); else ctx.rect(36, 36, W - 72, H - 72);
+    ctx.fill(); ctx.stroke();
 
-    ctx.fillStyle = '#0e7490';
-    ctx.font = 'bold 16px sans-serif';
-    ctx.fillText(`个人智慧平台 · ${D.todayKey()}`, 68, 86);
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = '#0e7490'; ctx.font = 'bold 16px sans-serif';
+    ctx.fillText(`个人智慧平台 · ${D.todayKey()}`, 68, 82);
+    ctx.fillStyle = '#1a2130'; ctx.font = 'bold 34px sans-serif';
+    ctx.fillText(`${state.userName} 的今日复盘`, 68, 130);
 
-    ctx.fillStyle = '#1a2130';
-    ctx.font = 'bold 34px sans-serif';
-    ctx.fillText(`${state.userName} 的今日复盘`, 68, 134);
+    // 右上进度环（弧线自绘 + 百分比滚动）
+    const cx = W - 116, cy = 126, rr = 46;
+    ctx.lineWidth = 10; ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(14,116,144,0.12)';
+    ctx.beginPath(); ctx.arc(cx, cy, rr, 0, Math.PI * 2); ctx.stroke();
+    const pctVal = Math.round((pulse.pct || 0) * pt);
+    const ringGrad = ctx.createLinearGradient(cx - rr, cy - rr, cx + rr, cy + rr);
+    ringGrad.addColorStop(0, '#6b57d6'); ringGrad.addColorStop(1, '#0e7490');
+    ctx.strokeStyle = ringGrad;
+    if (pctVal > 0) {
+      ctx.beginPath(); ctx.arc(cx, cy, rr, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (pctVal / 100)); ctx.stroke();
+    }
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#1a2130'; ctx.font = 'bold 24px sans-serif';
+    ctx.fillText(`${pctVal}%`, cx, cy + 4);
+    ctx.fillStyle = '#515f71'; ctx.font = '12px sans-serif';
+    ctx.fillText(`${Math.round((pulse.completed || 0) * pt)}/${pulse.total || 0}`, cx, cy + 22);
+    ctx.textAlign = 'left';
 
-    ctx.fillStyle = '#515f71';
-    ctx.font = 'bold 18px sans-serif';
-    ctx.fillText(`今日状态：${moodLabel}    ·    综合完成度：${pulse.pct}% (${pulse.completed}/${pulse.total})`, 68, 178);
+    ctx.fillStyle = '#515f71'; ctx.font = 'bold 17px sans-serif';
+    ctx.fillText(`今日状态：${moodLabel}    ·    综合完成度：${pctVal}% (${Math.round((pulse.completed || 0) * pt)}/${pulse.total || 0})`, 68, 176);
 
-    ctx.fillStyle = '#1a2130';
-    ctx.font = 'bold 20px sans-serif';
-    ctx.fillText(`昨晚睡眠：${sp.log ? sp.log.hours + ' 小时' : '未记'}    |    当前天气：${state.weather.temperature}°C ${state.weather.condition}`, 68, 228);
+    const sleepVal = sp.log ? (Number(sp.log.hours) * pt).toFixed(1) + ' 小时' : '未记';
+    ctx.fillStyle = '#1a2130'; ctx.font = 'bold 20px sans-serif';
+    ctx.fillText(`昨晚睡眠：${sleepVal}    |    当前天气：${state.weather.temperature}°C ${state.weather.condition}`, 68, 222);
 
-    ctx.fillStyle = '#515f71';
-    ctx.font = '16px sans-serif';
+    ctx.fillStyle = '#515f71'; ctx.font = '16px sans-serif';
     const maxChars = 34;
     const lines = [];
     for (let i = 0; i < brief.length; i += maxChars) lines.push(brief.slice(i, i + maxChars));
-    lines.slice(0, 3).forEach((ln, idx) => ctx.fillText(ln, 68, 284 + idx * 28));
+    lines.slice(0, 3).forEach((ln, idx) => {
+      const a = Math.max(0, Math.min(1, (pt - idx * 0.14) / 0.35));
+      ctx.globalAlpha = a;
+      ctx.fillText(ln, 68, 262 + idx * 24 + (1 - a) * 6);
+      ctx.globalAlpha = 1;
+    });
 
+    // 近 7 天睡眠曲线（线条自绘，参照 /graph 风格）
+    const chartX = 68, chartY = 352, chartW = W - 136, chartH = 68;
+    const vals = [];
+    for (let i = 6; i >= 0; i--) {
+      const dk = D.addDaysKey(-i);
+      const lg = state.sleep.logs[dk];
+      vals.push(lg && typeof lg.hours === 'number' ? lg.hours : null);
+    }
+    const maxV = Math.max(8, ...vals.filter(v => v != null));
+    ctx.fillStyle = '#515f71'; ctx.font = 'bold 13px sans-serif';
+    ctx.fillText('近 7 天睡眠时长（小时）', chartX, chartY - 10);
+    ctx.strokeStyle = 'rgba(27,33,56,0.07)'; ctx.lineWidth = 1;
+    for (let gy = 0; gy <= 2; gy++) {
+      const yy = chartY + chartH * gy / 2;
+      ctx.beginPath(); ctx.moveTo(chartX, yy); ctx.lineTo(chartX + chartW, yy); ctx.stroke();
+    }
+    const stepX = chartW / (vals.length - 1);
+    const pts = vals.map((v, i) => ({ x: chartX + i * stepX, y: chartY + chartH - ((v || 0) / maxV) * chartH, v }));
+    const revealed = (pts.length - 1) * pt;
+    ctx.strokeStyle = '#6b57d6'; ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y);
+    let tipX = pts[0].x, tipY = pts[0].y;
+    for (let i = 1; i < pts.length; i++) {
+      if (i <= revealed) { ctx.lineTo(pts[i].x, pts[i].y); tipX = pts[i].x; tipY = pts[i].y; }
+      else if (i - 1 < revealed) {
+        const f = revealed - (i - 1);
+        tipX = pts[i - 1].x + (pts[i].x - pts[i - 1].x) * f;
+        tipY = pts[i - 1].y + (pts[i].y - pts[i - 1].y) * f;
+        ctx.lineTo(tipX, tipY); break;
+      }
+    }
+    ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.strokeStyle = '#6b57d6'; ctx.lineWidth = 2.5;
+    pts.forEach(p => {
+      if (p.x <= tipX + 0.5) { ctx.beginPath(); ctx.arc(p.x, p.y, 3.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+    });
     ctx.fillStyle = '#6b57d6';
-    ctx.font = 'bold 15px sans-serif';
-    ctx.fillText(`✦ 小智伴生精灵 · 亲密度 ${state.pet?.intimacy || 15} · LOCAL-FIRST`, 68, 396);
+    ctx.beginPath(); ctx.arc(tipX, tipY, 5.5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#7f8a9c'; ctx.font = '11px sans-serif'; ctx.textAlign = 'center';
+    const dayLabels = [];
+    for (let i = 6; i >= 0; i--) dayLabels.push(D.addDaysKey(-i).slice(5));
+    dayLabels.forEach((lb, i) => { if (i <= revealed + 0.001) ctx.fillText(lb, pts[i].x, chartY + chartH + 16); });
+    ctx.textAlign = 'left';
+
+    ctx.fillStyle = '#6b57d6'; ctx.font = 'bold 15px sans-serif';
+    ctx.fillText(`✦ 小智伴生精灵 · 亲密度 ${state.pet?.intimacy || 15} · LOCAL-FIRST`, 68, H - 52);
   }
 
   function getPetCoords() {
