@@ -453,7 +453,8 @@
       gender: 'female', // female | male —— 影响健身/运动的推荐侧重
       occupationId: 'office', // 职业自适应默认模块
       occupationChosen: false,
-      theme: 'light', // auto | light | dark
+      theme: 'light',
+      feedbackHistory: [], // auto | light | dark
       soundEnabled: true,
       ambientNoise: false,
       notificationsEnabled: false,
@@ -520,6 +521,7 @@
           minutes: 30,
           feel: 'normal', // normal | period | tired | cold
           sweetTooth: false,
+          demandText: '',
         },
         logs: {
           [today]: { breakfast: true, lunch: true, dinner: false, note: '午餐少盐' },
@@ -535,6 +537,7 @@
           equipment: 'none',
           quiet: false,
           feel: 'normal', // normal | tired | sore
+          demandText: '',
         },
         logs: {
           [today]: { done: false, minutes: null, calories: null, intensity: null },
@@ -547,6 +550,7 @@
         bedTime: '23:15',
         wakeTime: '07:15',
         variant: 0,
+        demandText: '',
         logs: {
           [today]: { hours: 7.5, bedTime: '23:40', wakeTime: '07:10', napMinutes: 15 },
           [addDaysKey(-1)]: { hours: 6.5, bedTime: '00:45', wakeTime: '07:15', napMinutes: 20 },
@@ -562,6 +566,8 @@
       period: {
         cycleLength: 28,
         lastStartDate: addDaysKey(-10),
+        painToday: 0,
+        demandText: '',
       },
       entertainment: {
         prefs: { mood: 'relax', minutes: 30 },
@@ -664,6 +670,12 @@
       if (parsed.sports && !parsed.sports.prefs) parsed.sports.prefs = { type: '全部', venue: '不限', minutes: 30, feel: 'normal', note: '' };
       if (parsed.sleep && !parsed.sleep.logs) parsed.sleep.logs = {};
       if (parsed.sleep && !parsed.sleep.bedTime) parsed.sleep.bedTime = '23:15';
+      if (!Array.isArray(parsed.feedbackHistory)) parsed.feedbackHistory = [];
+      if (parsed.period && parsed.period.painToday == null) parsed.period.painToday = 0;
+      if (parsed.period && typeof parsed.period.demandText !== 'string') parsed.period.demandText = '';
+      if (parsed.meals && parsed.meals.prefs && typeof parsed.meals.prefs.demandText !== 'string') parsed.meals.prefs.demandText = '';
+      if (parsed.fitness && parsed.fitness.prefs && typeof parsed.fitness.prefs.demandText !== 'string') parsed.fitness.prefs.demandText = '';
+      if (parsed.sleep && typeof parsed.sleep.demandText !== 'string') parsed.sleep.demandText = '';
       // 迁移：新版本新增的内置模块（如「运动」）补进旧存档的模块列表与开关
       if (parsed.moduleOrder && Array.isArray(parsed.moduleOrder)) {
         MODULE_REGISTRY.forEach(m => { if (!parsed.moduleOrder.includes(m.id)) parsed.moduleOrder.push(m.id); });
@@ -884,7 +896,42 @@
     return picked;
   }
 
-  function buildMealRecommendation(prefs) {
+  const ALLERGEN_FOOD_TOKENS = {
+    '乳糖': ['牛奶', '酸奶', '奶酪', '黄油', '奶油', '芝士', '炼乳', '奶粉', '乳清', '拿铁'],
+    '乳制品': ['牛奶', '酸奶', '奶酪', '黄油', '奶油', '芝士', '炼乳', '奶粉', '乳清', '拿铁'],
+    '麸质': ['面粉', '面条', '面包', '馒头', '饺子', '馄饨', '吐司', '面筋', '手抓饼', '葱油饼'],
+    '鸡蛋': ['鸡蛋', '蛋清', '蛋黄', '蛋炒饭', '煎蛋', '蒸蛋', '蛋花', '荷包蛋'],
+    '大豆': ['大豆', '豆腐', '豆浆', '豆干', '豆皮', '腐竹', '毛豆', '酱油'],
+    '海鲜': ['虾', '鱼', '蟹', '扇贝', '蛤', '海鲜', '带鱼', '鲈鱼'],
+    '花生': ['花生'],
+    '坚果': ['坚果', '核桃', '杏仁', '腰果', '榛子'],
+  };
+  function allergenTokensFor(allergies) {
+    const list = Array.isArray(allergies) ? allergies : [];
+    const toks = new Set();
+    list.forEach(a => {
+      const key = String(a || '');
+      Object.keys(ALLERGEN_FOOD_TOKENS).forEach(k => {
+        if (key.includes(k)) ALLERGEN_FOOD_TOKENS[k].forEach(t => toks.add(t));
+      });
+    });
+    return [...toks];
+  }
+  function hasAllergen(text, allergies) {
+    const toks = allergenTokensFor(allergies);
+    if (!toks.length) return false;
+    const str = String(text || '');
+    return toks.some(t => str.includes(t));
+  }
+  function isLactoseFree(allergies) {
+    return (allergies || []).some(a => /乳糖|乳制品/.test(String(a)));
+  }
+  function lactoseSubstituteLine() {
+    return '乳糖不耐平替：牛奶 → 无乳糖牛奶 / 无糖豆浆 / 燕麦奶；避开奶酪、黄油、奶油、奶茶、拿铁、奶油浓汤（大豆过敏者豆浆改燕麦奶）';
+  }
+
+  function buildMealRecommendation(prefs, state) {
+    const _ignoreState = state || null;
     const p = prefs || {};
     const reasons = [];
     const people = p.people || 1;
@@ -892,7 +939,11 @@
     const allergies = p.allergies || [];
 
     // 1. 先按食材匹配：有食材就推荐能做的菜，不自说自话
-    const matches = matchDishes(p.ingredients);
+    const allMatches = matchDishes(p.ingredients);
+    const matches = allMatches.filter(m => !hasAllergen(m.name + ' ' + (m.ing || []).join(' '), allergies));
+    const blockedDishes = allMatches.filter(m => hasAllergen(m.name + ' ' + (m.ing || []).join(' '), allergies));
+    if (blockedDishes.length) reasons.push(`已按忌口排除：${blockedDishes.slice(0, 3).map(d => d.name).join('、')}`);
+    if (isLactoseFree(allergies)) reasons.push(lactoseSubstituteLine());
     if (matches.length) {
       const full = matches.filter(m => m.ratio >= 1);
       const partial = matches.filter(m => m.ratio < 1);
@@ -907,6 +958,10 @@
       if (people > 1) reasons.push(`按 ${people} 人份量准备`);
       if (allergies.length) reasons.push(`已标记忌口：${allergies.join('、')}（请核对配料）`);
       return { mode: 'ingredients', dishes, plan: null, reasons, people, minutes, allergies };
+    }
+    if (allMatches.length && !matches.length) {
+      reasons.push('现有食材匹配到的菜都含你的忌口，已全部排除；可补充其他食材或查看下方替代方案');
+      return { mode: 'ingredients', dishes: [], plan: null, reasons, people, minutes, allergies };
     }
 
     // 2. 没输入食材 → 按目标/身体状态推荐固定方案
@@ -927,7 +982,22 @@
     if (allergies.length) reasons.push('已标记忌口：' + allergies.join('、') + '（请核对菜品配料）');
     if (p.sweetTooth) reasons.push('偏好甜口 → 可加一份水果或酸奶');
 
-    const plan = MEAL_PLANS[idx % MEAL_PLANS.length];
+    let plan = MEAL_PLANS[idx % MEAL_PLANS.length];
+    if (isLactoseFree(allergies)) {
+      const swap = (t) => String(t || '')
+        .replace(/燕麦牛奶/g, '燕麦奶')
+        .replace(/牛奶/g, '无糖豆浆')
+        .replace(/酸奶/g, '无乳糖酸奶')
+        .replace(/奶酪|黄油|奶油|芝士/g, '橄榄油/无乳糖替代');
+      plan = Object.assign({}, plan, {
+        name: plan.name + ' · 无乳制品版',
+        tag: plan.tag + ' · 已排除乳制品',
+        breakfast: Object.assign({}, plan.breakfast, { dish: swap(plan.breakfast.dish) }),
+        lunch: Object.assign({}, plan.lunch, { dish: swap(plan.lunch.dish) }),
+        dinner: Object.assign({}, plan.dinner, { dish: swap(plan.dinner.dish) }),
+      });
+      reasons.push('乳糖不耐 → 已排除乳制品：' + lactoseSubstituteLine());
+    }
     return { mode: 'plan', idx: idx % MEAL_PLANS.length, plan, dishes: [], reasons, people, minutes, allergies };
   }
 
@@ -1051,10 +1121,18 @@
   const GROUP_ORDER_FEMALE = ['臀', '腿', '核心', '背', '肩', '胸', '臂', '心肺', '恢复'];
   const GROUP_ORDER_MALE = ['胸', '背', '核心', '腿', '肩', '臂', '臀', '心肺', '恢复'];
 
-  function buildFitnessRecommendation(prefs, gender) {
-    const p = prefs || {};
+  function buildFitnessRecommendation(prefs, gender, state) {
+    const p = Object.assign({}, prefs || {});
     const g = gender === 'male' ? 'male' : 'female';
     const reasons = [];
+    let ctxPending = null;
+    if (state) {
+      const ctx = ContextResolver(state);
+      if (ctx.periodEarly || ctx.periodSevere) ctxPending = `生理期第 ${ctx.cycleDay} 天${ctx.pain >= 6 ? ' · 痛经 ' + ctx.pain + '/10' : ''} → 今天改为垫上舒缓（RPE≤4、无跳跃）`;
+      else if (ctx.sleepLow) ctxPending = `昨晚仅睡 ${ctx.sleepHours}h → 今天自动降为舒缓/拉伸，不安排高强度`;
+      else if (ctx.highIntensityYesterday) ctxPending = '昨天做过高强度训练 → 今天不堆高强度，安排恢复';
+      if (ctxPending) { p.feel = 'tired'; p.focus = 'recovery'; }
+    }
     let goal = p.goal || 'shape';
     const level = p.level || 'beginner';
     const minutes = p.minutes || 15;
@@ -1082,11 +1160,13 @@
     else if (goal === 'muscle') { variant = 1; reasons.push('目标增肌 → 核心与肩背塑形'); }
     else if (goal === 'shape') { variant = 0; reasons.push('目标塑形 → 全身激活'); }
 
-    if (feel === 'tired') { variant = 3; reasons.push('今天疲惫 → 换轻柔舒缓恢复'); }
+    if (feel === 'tired') { variant = 3; reasons.push(ctxPending || '今天疲惫 → 换轻柔舒缓恢复'); }
     else if (feel === 'sore') { reasons.push('身体酸痛 → 避开同部位，偏恢复'); }
 
-    if (minutes < 15) { variant = 0; reasons.push('时间短（' + minutes + ' 分钟）→ 全身激活优先'); }
-    else if (minutes >= 30) { variant = 2; reasons.push('时间充裕 → 可选燃脂循环'); }
+    if (feel !== 'tired' && feel !== 'sore') {
+      if (minutes < 15) { variant = 0; reasons.push('时间短（' + minutes + ' 分钟）→ 全身激活优先'); }
+      else if (minutes >= 30) { variant = 2; reasons.push('时间充裕 → 可选燃脂循环'); }
+    }
 
     const groups = FOCUS_GROUPS[focus] || null;
     let pool = FITNESS_LIBRARY.filter(ex => {
@@ -1153,11 +1233,14 @@
     else reasons.push('参考女性偏好，略微侧重臀腿与核心（也可按自己喜好调整）');
 
     let plan = FITNESS_VARIANTS[variant % FITNESS_VARIANTS.length];
-    if (focus !== 'full' && focus !== 'recovery') {
+    if (variant === 3) {
+      const gm = Math.min(minutes, 15);
+      plan = { ...plan, name: `${gm} 分钟轻柔舒缓恢复`, minutes: gm, calories: Math.round(65 * gm / 12) };
+    } else if (focus !== 'full' && focus !== 'recovery') {
       const fl = (FITNESS_FOCUSES.find(f => f.key === focus) || {}).label || '';
       plan = { ...plan, name: `${minutes} 分钟${fl}训练`, minutes };
     }
-    return { variant: variant % FITNESS_VARIANTS.length, plan, exercises, reasons, minutes };
+    return { variant: variant % FITNESS_VARIANTS.length, plan, exercises, reasons, minutes, gentle: variant === 3 };
   }
 
   /* ---------- 娱乐偏好与推荐 ---------- */
@@ -1168,8 +1251,9 @@
     { key: 'anxious', label: '焦虑想静下来' },
   ];
 
-  function buildLeisureRecommendation(prefs) {
+  function buildLeisureRecommendation(prefs, state) {
     const p = prefs || {};
+    const ctx = state ? ContextResolver(state) : null;
     let mood = p.mood || 'relax';
     const minutes = p.minutes || 30;
     const note = String(p.note || '').trim();
@@ -1196,6 +1280,15 @@
       else score += 1;
       if (pick.minutes <= minutes) score += 2;
       else if (pick.minutes <= minutes + 10) score += 1;
+      if (ctx) {
+        const outdoor = /散步|户外|公园|露营|野餐|城市漫步|菜市场|拍照|逛展|博物馆|演出|音乐节|爬山|徒步/.test((pick.name || '') + ' ' + (pick.mood || ''));
+        if (ctx.rainy || ctx.cold) { if (outdoor) score -= 4; }
+        if (ctx.sleepLow || ctx.periodSevere) {
+          if (/休息|放空|舒缓|安静|助眠|治愈|轻成就感/.test(pick.mood || '')) score += 4;
+          if (/户外|社交|刺激|畅快|沉浸/.test(pick.mood || '')) score -= 3;
+        }
+        if (!ctx.workoutDone && /散步|拉伸|轻运动/.test(pick.name || '')) score += 2;
+      }
       return { ...pick, score };
     });
     scored.sort((a, b) => b.score - a.score);
@@ -1211,6 +1304,12 @@
       reasons.push('按「' + moodLabel + '」+ 可用 ' + minutes + ' 分钟 → 推荐 ' + pick.name);
     }
     if (pick.minutes > minutes) reasons.push('推荐项目需 ' + pick.minutes + ' 分钟，可缩短进行');
+    if (ctx) {
+      if (ctx.sleepLow) reasons.push(`昨晚仅睡 ${ctx.sleepHours}h → 今天优先低耗放松，别排太满`);
+      if (ctx.periodSevere) reasons.push(`生理期第 ${ctx.cycleDay} 天${ctx.pain >= 6 ? ' · 痛经 ' + ctx.pain + '/10' : ''} → 优先室内安静/温热放松`);
+      if (ctx.rainy || ctx.cold) reasons.push((ctx.rainy ? '今天有雨' : '今天降温') + ' → 优先室内活动');
+      if (!ctx.workoutDone && pick && /散步|拉伸|轻运动/.test(pick.name || '')) reasons.push('今天还没运动 → 用轻活动顺便动一动');
+    }
     reasons.push('预期感受：' + (pick.mood || ''));
     return { pick, reasons };
   }
@@ -1292,8 +1391,9 @@
     { key: 'sore', label: '酸痛' },
   ];
 
-  function buildSportRecommendation(prefs, weather, gender) {
+  function buildSportRecommendation(prefs, weather, gender, state) {
     const p = prefs || {};
+    const ctx = state ? ContextResolver(state) : null;
     const w = weather || {};
     const g = gender === 'male' ? 'male' : 'female';
     const rainy = (w.condition || '').includes('雨') || (w.precip || 0) >= 40;
@@ -1334,8 +1434,23 @@
     });
     if (!pool.length) pool = SPORT_LIBRARY.filter(s => !(rainy && s.outdoor) && !(wantIndoor && s.outdoor));
 
+    const softCtx = !!(ctx && (ctx.periodEarly || ctx.periodSevere || ctx.sleepLow));
+    if (ctx) {
+      if (ctx.periodEarly || ctx.periodSevere) reasons.push(`生理期第 ${ctx.cycleDay} 天${ctx.pain >= 6 ? ' · 痛经 ' + ctx.pain + '/10' : ''} → 优先室内舒缓/散步，避免跳跃与高强度`);
+      else if (ctx.sleepLow) reasons.push(`昨晚仅睡 ${ctx.sleepHours}h → 今天优先低强度运动`);
+      if (ctx.rainy) reasons.push('今天有雨 → 优先室内运动');
+      if (ctx.cold) reasons.push('降温 → 户外运动注意保暖或改室内');
+      if (!ctx.workoutDone) reasons.push('今天还没运动 → 轻活动（散步/拉伸）更容易开始');
+    }
     const scored = pool.map(s => {
       let score = 0;
+      if (softCtx) {
+        if (s.kcal > 7) score -= 8;
+        if (s.outdoor) score -= 2;
+        if (/散步|拉伸|瑜伽|太极|快走/.test(s.name)) score += 5;
+      }
+      if (ctx && ctx.rainy && s.outdoor) score -= 5;
+      if (ctx && !ctx.workoutDone && s.kcal <= 5) score += 1;
       if (s.min <= minutes) score += 2;
       else if (s.min <= minutes + 20) score += 1;
       if (feel === 'tired' && s.kcal <= 6) score += 2;
@@ -1404,7 +1519,7 @@
     return { pending, mustDo, overload, headline };
   }
 
-  function buildSleepPlan(sleepState) {
+  function buildSleepPlan(sleepState, state) {
     const today = todayKey();
     const log = sleepState.logs[today] || null;
     const target = sleepState.targetHours || 8;
@@ -1417,11 +1532,31 @@
 
     if (log && log.hours < target - 0.5) {
       const deficit = target - log.hours;
-      napNote = deficit >= 1.5 ? '昨晚欠睡较多，中午建议补眠 20 分钟' : '可午休 15 分钟恢复精力';
-      if (!hasPlan) {
+      const veryShort = log.hours < 6;
+      napNote = veryShort
+        ? '昨晚仅睡 ' + log.hours + 'h：中午补觉 20 分钟（不超过 30 分钟）'
+        : (deficit >= 1.5 ? '昨晚欠睡较多，中午建议补眠 20 分钟' : '可午休 15 分钟恢复精力');
+      if (veryShort) {
+        advancedMinutes = log.hours <= 5 ? 60 : 45;
+        recMins -= advancedMinutes;
+      } else if (!hasPlan) {
         advancedMinutes = deficit >= 1.5 ? 45 : 30;
         recMins -= advancedMinutes;
       }
+    }
+    // 生理期第1~2天/痛经≥6：今晚提前 30~45 分钟上床（与睡眠不足取较大提前量）
+    if (state && state.period) {
+      try {
+        const pctx = ContextResolver(state);
+        if (pctx.periodEarly || pctx.periodSevere) {
+          const pAdv = pctx.pain >= 6 ? 45 : 30;
+          if (pAdv > advancedMinutes) {
+            recMins -= (pAdv - advancedMinutes);
+            advancedMinutes = pAdv;
+            napNote = (napNote ? napNote + '；' : '') + '经期不适：今晚提前 ' + pAdv + ' 分钟上床，注意保暖与热敷';
+          }
+        }
+      } catch (_) {}
     }
     const bedTime = minutesToTime(recMins);
     const wakeTime = minutesToTime(wakeMins);
@@ -1833,7 +1968,7 @@
 
     // 5. 今晚建议上床时间
     if (state.enabledModules.sleep) {
-      const sp = buildSleepPlan(state.sleep);
+      const sp = buildSleepPlan(state.sleep, state);
       const [bh, bm] = sp.bedTime.split(':').map(Number);
       const at = new Date(now.getFullYear(), now.getMonth(), now.getDate(), bh, bm);
       if (bh < 6) at.setDate(at.getDate() + 1);
@@ -1898,7 +2033,7 @@
 
   function buildDailyAiBrief(state) {
     const today = todayKey();
-    const sp = buildSleepPlan(state.sleep);
+    const sp = buildSleepPlan(state.sleep, state);
     const tb = buildTaskBrief(state.tasks);
     const wp = buildWeatherAdvice(state.weather);
     const ml = state.meals.logs[today] || {};
@@ -1934,7 +2069,7 @@
   function buildContextDigest(state) {
     const today = todayKey();
     const lines = [];
-    const sp = buildSleepPlan(state.sleep);
+    const sp = buildSleepPlan(state.sleep, state);
     lines.push(`天气：${state.weather.city} ${state.weather.temperature}°C ${state.weather.condition}`);
     lines.push(sp.log ? `昨晚睡眠：${sp.log.hours} 小时（目标 ${sp.target} 小时，建议今晚 ${sp.bedTime} 睡）` : '昨晚睡眠：暂未记录');
     const tb = buildTaskBrief(state.tasks);
@@ -1985,7 +2120,7 @@
     // 个人数据查询
     const today = todayKey();
     if (q.includes('睡眠') || q.includes('睡得') || q.includes('睡了') || q.includes('昨晚') || q.includes('几点睡')) {
-      const sp = buildSleepPlan(state.sleep);
+      const sp = buildSleepPlan(state.sleep, state);
       return {
         badge: '你的数据',
         text: sp.log
@@ -2264,7 +2399,7 @@
     const now = new Date();
     const hour = now.getHours();
     const today = todayKey(now);
-    const sp = buildSleepPlan(state.sleep);
+    const sp = buildSleepPlan(state.sleep, state);
     const tb = buildTaskBrief(state.tasks);
     const medLeft = state.medicines.filter(m => !m.takenDates?.[today]);
     const wa = buildWeatherAdvice(state.weather);
@@ -2909,15 +3044,23 @@
     const isDog = /狗|遛/.test(text) && !/猫/.test(text);
     const animal = isDog ? '狗狗' : (/猫|喵/.test(text) ? '猫咪' : '毛孩子');
     return {
-      cardConclusion: `今天照顾${animal}：喂食 + 换清水 + ${isDog ? '遛一圈/清理' : '铲屎'}，并观察精神状态`,
+      cardConclusion: `今天照顾${animal}：${isDog ? '喂狗粮' : '喂猫粮'} + 换清水 + ${isDog ? '遛一圈/清理排泄' : '铲猫砂'}，并观察精神状态`,
       cardReason: '规律喂食、干净饮水是宠物健康最基本也最重要的事',
       dailyTips: [
-        { title: '定时喂食', durationOrAmount: '早晚各 1 次 · 按包装建议量', keyPoint: '用专用猫粮/狗粮，别喂人吃的饭菜和零食' },
+        { title: isDog ? '定时喂狗粮' : '定时喂猫粮', durationOrAmount: '早晚各 1 次 · 按包装建议量', keyPoint: '用专用猫粮/狗粮，别喂人吃的饭菜和零食' },
         { title: '换清水', durationOrAmount: '每天 1 次', keyPoint: '水碗洗净再倒新水，放在安静阴凉处' },
         isDog
           ? { title: '遛狗 / 清理排泄', durationOrAmount: '20~30 分钟 · 每天', keyPoint: '牵好绳，带拾便袋，回家擦擦爪子' }
-          : { title: '铲屎 / 清理猫砂', durationOrAmount: '每天 1~2 次', keyPoint: '及时清掉结团，保持猫砂盆干爽' },
+          : { title: '铲猫砂 / 清理猫砂盆', durationOrAmount: '每天 1~2 次', keyPoint: '及时清掉结团，保持猫砂盆干爽' },
         { title: '观察状态', durationOrAmount: '1 分钟', keyPoint: '看食欲、精神和排便，有异常早处理' },
+      ],
+      tasks: [
+        { title: isDog ? '定时喂狗粮' : '定时喂猫粮', desc: '按包装建议量定时喂，食盆先洗净；别喂人吃的饭菜和零食', amountOrDuration: '早晚各 1 次', tips: '用专用猫粮/狗粮，零食不超过每日总量 10%', alternatives: ['用定时喂食器辅助出粮，但仍要检查状态'] },
+        { title: '换清水并洗水碗', desc: '倒掉旧水，水碗洗净后加新鲜清水，放在安静阴凉处', amountOrDuration: '每天 1 次 · 2 分钟', tips: '夏天或湿粮旁可多放一个水碗', alternatives: ['加一个流动饮水机'] },
+        isDog
+          ? { title: '遛狗 / 清理排泄', desc: '牵好绳出门 20~30 分钟，带拾便袋清理，回家擦爪子', amountOrDuration: '20~30 分钟', tips: '避开高温时段和车流', alternatives: ['雨天改室内嗅闻游戏 + 阳台速战速决'] }
+          : { title: '铲猫砂 / 清理猫砂盆', desc: '及时铲掉结团和粪便，保持猫砂盆干爽；每月彻底清洗换砂', amountOrDuration: '每天 1~2 次 · 5 分钟', tips: '猫砂盆数量建议 N+1，远离食盆水碗', alternatives: ['换豆腐砂/混合砂减少带出'] },
+        { title: '观察精神、食欲与排便', desc: '看今天吃粮量、喝水、便便和活动状态；异常记一笔', amountOrDuration: '1 分钟', tips: '连续 2 天不吃、呕吐多次或便血及时联系兽医', alternatives: ['每周称一次体重记录'] },
       ],
       safetyTips: [
         '禁止喂巧克力、洋葱、葡萄/葡萄干、木糖醇、高盐高油食物，也别喂牛奶（易腹泻）',
@@ -2934,6 +3077,63 @@
         { title: '湿粮/主食罐换换口味', desc: '在干粮之外偶尔加一点主食湿粮，记得多补水。', tips: [{ title: '湿粮喂食', durationOrAmount: '每天 1 小份', keyPoint: '选主食罐而非零食罐，吃不完及时冷藏' }, { title: '补水', durationOrAmount: '随时', keyPoint: '湿粮碗旁放新鲜清水' }] },
       ],
       recordFields: { placeholder: `如：喂了${animal}粮，换了清水，${isDog ? '遛了 20 分钟' : '铲屎一次'}` },
+    };
+  }
+
+  function customPlanSmallPet(ctx) {
+    const { text } = ctx;
+    const species = /兔子|兔兔/.test(text) ? '兔子'
+      : /豚鼠|荷兰猪/.test(text) ? '豚鼠'
+      : /龙猫/.test(text) ? '龙猫'
+      : /鹦鹉|小鸟|鸟/.test(text) ? '小鸟'
+      : /乌龟|龟/.test(text) ? '乌龟'
+      : /刺猬/.test(text) ? '刺猬'
+      : /鱼/.test(text) ? '小鱼'
+      : '仓鼠';
+    const isHamster = species === '仓鼠';
+    const cageWord = species === '小鱼' ? '鱼缸' : (/乌龟/.test(species) ? '饲养箱' : '笼子');
+    const bedName = isHamster ? '无尘垫料' : (species === '小鱼' ? '晾过的水与过滤棉' : (species === '乌龟' ? '浅水与晒台' : '干草/垫料'));
+    const locomotion = isHamster ? '跑轮（直径 ≥ 20cm，避免脊椎弯曲）+ 躲避屋' : (species === '小鱼' ? '过滤与增氧设备 + 躲藏水草/陶罐' : `${cageWord}内的跳台/躲避屋/啃咬玩具`);
+    const food = isHamster ? '仓鼠粮 + 少量洗净蔬果（如西兰花/胡萝卜小片）'
+      : species === '兔子' ? '提摩西草为主 + 兔粮 + 干净饮水'
+      : species === '豚鼠' ? '提摩西草 + 豚鼠粮 + 维生素C蔬果'
+      : species === '龙猫' ? '提摩西草 + 龙猫粮'
+      : species === '小鸟' ? '专用鸟粮 + 清洁饮水 + 少量蔬果'
+      : species === '乌龟' ? '专用龟粮 + 少量鱼虾（按品种调整）'
+      : species === '刺猬' ? '专用刺猬粮/猫粮少量 + 清水'
+      : '专用鱼食少量多次';
+    const forbidden = (isHamster || species === '兔子' || species === '豚鼠' || species === '龙猫')
+      ? '严禁巧克力、洋葱、大蒜、柑橘类、高盐高糖零食、人类加工食品；' + (isHamster ? '不要喂柑橘/杏仁/桃核，坚果只给极少量无盐原味' : '兔/豚鼠/龙猫以干草为主，勿喂大量淀粉和甜食')
+      : (species === '小鸟' ? '严禁牛油果、巧克力、咖啡、酒精、高盐食物，笼内不放会被咬碎的塑料' : '不要喂人类加工食品和含盐零食，具体禁忌以兽医建议为准');
+    const tasks = [
+      { title: `选位置并布置${cageWord}`, desc: `${species}${cageWord}放在安静、通风、无直射暴晒处，远离空调直吹和噪音；${isHamster ? '单养避免打架，笼底面积尽量 ≥ 0.5㎡' : '确保稳固、防逃逸'}`, amountOrDuration: '10 分钟', tips: '底下垫防水垫，插座电线全部远离', alternatives: ['用整理箱改造平替笼，注意打孔通风'] },
+      { title: `铺设${bedName}`, desc: isHamster ? '铺 5~8cm 无尘纸棉/木屑垫料，轻轻压实一半、留一半让它刨挖做窝' : `按${species}习性铺好底部：${species === '兔子' ? '漏粪板加脚垫，铺干草' : species === '小鱼' ? '鱼缸洗净晾水，铺底砂并开启过滤' : '铺干爽垫料/干草，保持干燥'}`, amountOrDuration: '10 分钟', tips: isHamster ? '避开松木/雪松香型木屑和粉尘大的猫砂' : '垫料潮湿及时更换，避免发霉', alternatives: ['先铺半笼，慢慢补满'] },
+      { title: `安装${locomotion}`, desc: isHamster ? '放好跑轮（直径 ≥ 20cm）、水壶、食盆、躲避屋；水壶挂稳检查不漏水' : `放好水盆/水壶、食盆、躲避处，固定好${locomotion}`, amountOrDuration: '10 分钟', tips: '水壶嘴对准饮水区，食盆放固定角落', alternatives: ['用陶瓷小碟当食盆更稳'] },
+      { title: '布置躲藏与丰容', desc: isHamster ? '放纸筒/小屋/隧道，撕一些纸棉做窝；可把少量干粮藏在角落做觅食丰容' : `增加躲避屋、啃咬/探索玩具，让${species}有安全感和活动空间`, amountOrDuration: '8 分钟', tips: '不要一次塞满，留出跑动空间', alternatives: ['用洗净的纸盒做临时躲避屋'] },
+      { title: '安全检查与食物准备', desc: `清理${cageWord}周边尖锐物和缝隙；准备${food}，饮水用晾过的凉白开`, amountOrDuration: '5 分钟', tips: forbidden, alternatives: ['先把主食和饮水备好，丰容下次再加'] },
+    ];
+    return {
+      cardConclusion: `${species}${cageWord}布置方案：先选位置 → 铺${bedName} → 装${locomotion} → 加躲避丰容 → 安全检查与备粮`,
+      cardReason: `${species}的环境重点是安全通风、合适的${bedName}和躲避空间；不要用“喂猫狗”的方案套用`,
+      tasks,
+      dailyTips: tasks.map(t => ({ title: t.title, durationOrAmount: t.amountOrDuration, keyPoint: t.desc })),
+      safetyTips: [
+        forbidden,
+        isHamster ? '仓鼠独居，不要合笼；跑轮直径不足会让脊椎弯曲；笼底面积尽量 ≥ 0.5㎡，别用刺激性香型木屑/粉尘垫料' : '空间大小和温湿度需符合该物种习性，避免直射暴晒和穿堂风',
+        '布置时先移开动物再整理，整理完洗手；若出现拒食、腹泻、精神萎靡或呼吸异常，及时联系异宠兽医',
+      ],
+      details: [
+        { heading: '🎯 布置目标', items: [`给${species}一个安全、通风、有躲避和运动空间的${cageWord}`, `核心清单：合适${cageWord}、${bedName}、${locomotion}、饮水、食盆、躲避屋`] },
+        { heading: '🧰 材料与摆放', items: [`${bedName}：${isHamster ? '无尘纸棉/木屑 5~8cm' : '按物种准备'}`, `设备：${locomotion}`, '位置：通风避光、远离噪音与电线', '饮水：凉白开，水壶/水碗每天检查'] },
+        { heading: '❓ 检查提问', items: ['笼子有没有尖锐边缘、缝隙卡脚？', '跑轮/设备尺寸适合它吗？', '食物和饮水是否新鲜、位置固定？'] },
+        { heading: '⚠️ 避坑清单', items: [forbidden, '不要用猫砂/香味木屑/棉花做仓鼠垫料', '刚布置好先观察半天，别频繁打扰'] },
+      ],
+      alternatives: [
+        { title: '预算改造版', desc: '用大号整理箱 + 打孔通风 + 纸棉垫料，成本更低空间更大。', tips: [{ title: '整理箱改造', durationOrAmount: '20 分钟', keyPoint: '打孔通风、盖子扣牢防逃逸' }] },
+        { title: '快速清洁版', desc: '今天只做局部换垫料和清洗水壶食盆。', tips: [{ title: '局部清洁', durationOrAmount: '10 分钟', keyPoint: '换脏垫料、洗水壶食盆、补粮补水' }] },
+      ],
+      metrics: { items: [{ label: '对象', value: species }, { label: '总时长', value: '约 40 分钟' }, { label: '重点', value: '安全通风 · 垫料 · 跑轮/躲避' }], dailyTarget: 5, unit: '项任务', track: 'tasks' },
+      recordFields: { placeholder: `如：给${species}${cageWord}换了垫料、清洗水壶，布置了躲避屋…` },
     };
   }
 
@@ -3778,36 +3978,55 @@
   }
 
   function buildSceneGeneric(values, ctx) {
-    const name = ctx.name || '这个模块';
-    const goal = String(values.goal || '').trim() || name;
+    const rawGoal = String(values.goal || ctx.name || '').trim() || '这个模块';
     const info = String(values.info || '').trim();
     const time = String(values.time || '').trim();
-    const min = Math.max(5, Math.min(15, parseCustomParams(goal + ' ' + info).minutes || 10));
+    const min = Math.max(5, Math.min(15, parseCustomParams(rawGoal + ' ' + info).minutes || 10));
+    const cleanGoal = rawGoal.replace(/^(帮我|请|我想|我要|准备|给|去|把)+/, '').trim() || rawGoal;
+    const vm = cleanGoal.match(/^(整理|收拾|打扫|准备|规划|学习|学|制作|修复|了解|研究|练习|练|设计|购买|采购|检查|清洗|布置|安排|写|做|办|处理)(.+)$/);
+    const verb = vm ? vm[1] : '';
+    const obj = (vm ? vm[2] : cleanGoal).replace(/^(一下|一个|一份|一次)/, '').trim() || cleanGoal;
+    const shortObj = obj.length > 14 ? obj.slice(0, 14) : obj;
+    let steps;
+    if (/整理|收拾|打扫|清理|收纳|处理/.test(verb + shortObj)) {
+      steps = [
+        { title: `划定范围并分类（${shortObj}）`, desc: `把与「${shortObj}」相关的东西集中到桌面，按「保留 / 待处理 / 丢弃」分成 3 堆`, amountOrDuration: '5 分钟', tips: '只拿一小类出来，别一次全摊开', alternatives: ['先只整理最显眼的一小堆'] },
+        { title: '逐项处理与归位', desc: '先处理「待处理」那一堆：能归档的贴标签，能丢弃的装袋，要用的放回固定位置', amountOrDuration: '10 分钟', tips: '拿不准的先放回待处理盒，别纠结', alternatives: ['只完成其中 5 分钟的一小类'] },
+        { title: '复查并记录结果', desc: '拍一张前后对比/记下数量，把下一步要处理的写在记录区', amountOrDuration: '3 分钟', tips: '到点就停，明天接着下一小类', alternatives: ['只记录完成情况'] },
+      ];
+    } else if (/准备|规划|安排|设计|制作|写|采购|购买/.test(verb + shortObj)) {
+      steps = [
+        { title: `明确「${shortObj}」的目标与标准`, desc: '写下完成后要达到的 1~2 条可检查标准，列出已有资源和缺口', amountOrDuration: '5 分钟', tips: '标准越具体越容易执行', alternatives: ['只写 1 条最核心标准'] },
+        { title: '列出关键步骤并先完成第一步', desc: `把「${shortObj}」拆成 3 个步骤，先完成最容易启动的第 1 步并存好进度`, amountOrDuration: `${min} 分钟`, tips: '一次只做一步，做完打勾', alternatives: ['只做 5 分钟最小版本'] },
+        { title: '检查缺漏并确定下一步', desc: '对照标准检查还差什么，写下一个具体动作和时间点', amountOrDuration: '5 分钟', tips: '下一步要能在 15 分钟内开始', alternatives: ['请朋友帮你检查一遍'] },
+      ];
+    } else {
+      steps = [
+        { title: `收集「${shortObj}」的关键信息`, desc: '用 3 个问题了解它：要解决什么、需要什么条件、常见坑是什么', amountOrDuration: '5 分钟', tips: '只查 3 条可靠信息，别陷入刷资料', alternatives: ['问一位有经验的朋友'] },
+        { title: '完成一个最小实践', desc: `围绕「${shortObj}」动手做一次 5~15 分钟的尝试，记录结果`, amountOrDuration: `${min} 分钟`, tips: info ? `已考虑限制：${info}` : '先开始，不求完美', alternatives: ['只做 5 分钟体验版'] },
+        { title: '复盘并记录下一步', desc: '写下做成了什么、卡在哪里，明天优先解决最小障碍', amountOrDuration: '3 分钟', tips: '只写 1 个卡点', alternatives: ['说给朋友听一遍'] },
+      ];
+    }
     return {
-      cardConclusion: `关于「${goal}」：今天先完成 3 件 5~15 分钟的小事，迈出第一步`,
-      cardReason: '把目标拆成小步骤先做起来，比想很多更有用',
-      dailyTips: [
-        { title: '写下今天要完成的一小步', durationOrAmount: '5 分钟', keyPoint: `把「${goal}」写成一句具体可执行的话` },
-        { title: '完成第一步行动', durationOrAmount: `${min} 分钟`, keyPoint: `做「${goal}」最容易开始的一步${info ? '（已考虑：' + info + '）' : ''}` },
-        { title: '记录并标记进度', durationOrAmount: '3 分钟', keyPoint: '完成后写下做了什么，明天接着下一步' },
-      ],
-      tasks: [
-        { title: '写下今天要完成的一小步', desc: `把「${goal}」具体成一句可执行的话`, amountOrDuration: '5 分钟', tips: '越具体越好，例如“先了解 3 个方法并记下要点”', alternatives: ['只写一个关键词'] },
-        { title: '完成第一步行动', desc: `做「${goal}」最容易开始的 ${min} 分钟`, amountOrDuration: `${min} 分钟`, tips: info ? `已考虑限制：${info}` : '先开始，不求完美', alternatives: ['只做 5 分钟迷你版'] },
-        { title: '记录并标记进度', desc: '完成后在下方写下做了什么、卡在哪里', amountOrDuration: '3 分钟', tips: '明天优先接着做下一步', alternatives: ['说给朋友听一遍'] },
-      ],
+      cardConclusion: `「${shortObj}」${min + 8} 分钟最小闭环：${steps.map(st => st.title).join(' → ')}`,
+      cardReason: verb ? `按「${verb}」类任务拆成 3 个 5~15 分钟的可执行步骤，先完成第一天的小目标` : '把目标拆成有先后顺序的 3 个小步骤，今天只做能完成的部分',
+      tasks: steps,
+      dailyTips: steps.map(t => ({ title: t.title, durationOrAmount: t.amountOrDuration, keyPoint: t.desc })),
+      keyPrompts: [`完成「${shortObj}」的最低标准是什么？`, '今天只做哪一步就能算有进展？', '卡住时能不能再缩小一半？'],
+      examples: [`把「${shortObj}」拆成 3 步，今天只完成第 1 步并打勾`],
       safetyTips: ['涉及健康、法律、财务等重大决定时，请咨询专业人员', '量力而行，别一次投入太多时间或金钱', '计划要留出缓冲，偶尔没做到也别放弃'],
       details: [
-        { heading: '🎯 目标拆解', items: [`目标：${goal}`, info ? `限制/信息：${info}` : '限制：暂无补充', time ? `时间：${time}` : '时间：按自己的节奏推进', '把目标拆成 3~5 个可验证的小步骤'] },
-        { heading: '🧭 下一步行动', items: [`今天先做：1️⃣ 写下具体目标与完成标准`, `明天：2️⃣ 完成第一个最小的实际动作（${min} 分钟）`, `之后：3️⃣ 每 2~3 天检查进度，调整计划`] },
-        { heading: '🔁 如果卡住了', items: ['把任务再缩小一半', '换个时间段或找个同伴一起', '写下卡在哪里，先解决最小障碍'] },
+        { heading: '🎯 目标拆解', items: [`目标对象：${shortObj}${info ? '；限制：' + info : ''}`, time ? `时间：${time}` : `今日投入：约 ${min + 8} 分钟`, '完成标准：三步都打勾或完成第一步并记录卡点'] },
+        { heading: '🧭 下一步行动', items: steps.map((t, i) => `${i + 1}. ${t.title}（${t.amountOrDuration}）：${t.desc}`) },
+        { heading: '🔁 如果卡住了', items: ['把任务再缩小一半，只做 5 分钟', '换个时间段或找个同伴一起', '写下卡在哪里，先解决最小障碍'] },
       ],
       alternatives: [
         { title: '更简单的起点', desc: '把第一步缩短到 5 分钟，先建立惯性。', tips: [{ title: '5 分钟起步', durationOrAmount: '5 分钟', keyPoint: '只做最简单的那一步' }] },
         { title: '找人一起', desc: '找朋友/同事监督或一起做，更容易坚持。', tips: [{ title: '结伴行动', durationOrAmount: '每周 1 次', keyPoint: '互相打卡，分享进度' }] },
       ],
+      visualization: { type: 'tasks', title: '今日步骤完成进度', note: '勾选任务，近 7 天自动记录' },
       metrics: { items: [{ label: '今日任务', value: '3 项' }, { label: '总时长', value: `${min + 8} 分钟` }, { label: '周期', value: time || '按自己的节奏' }], dailyTarget: 3, unit: '项任务', track: 'tasks' },
-      recordFields: { placeholder: `如：为「${goal}」完成了第一步…` },
+      recordFields: { placeholder: `如：完成「${shortObj}」第一步，用了 ___ 分钟，下一步是 ___` },
     };
   }
 
@@ -3975,6 +4194,20 @@
     }
 
     if (!p.recordFields || !p.recordFields.placeholder) p.recordFields = { placeholder: '记录今天完成了什么…' };
+    if (!Array.isArray(p.keyPrompts) || !p.keyPrompts.length) {
+      p.keyPrompts = p.tasks.slice(0, 3).map(t => `执行「${t.title}」时：${t.tips || t.desc || '按要点完成'}`.slice(0, 80));
+    }
+    if (!Array.isArray(p.examples) || !p.examples.length) {
+      p.examples = p.tasks.slice(0, 2).map(t => `${t.title}：${(t.desc || t.tips || '').slice(0, 60)}`);
+    }
+    if (!p.parsed || typeof p.parsed !== 'object') {
+      p.parsed = { raw: userGoal, inferred: ['已按模块默认参数生成'], defaults: ['已按「' + (p.category || name) + '」默认规则生成'] };
+    }
+    if (!p.visualization || typeof p.visualization !== 'object') {
+      p.visualization = { type: 'tasks', title: '今日完成进度与近 7 天趋势', note: '勾选任务或打卡后自动更新' };
+    }
+    if (!Array.isArray(p.sourceNotes)) p.sourceNotes = [];
+    if (p.tasks.length > 6) p.tasks = p.tasks.slice(0, 6);
     const now = new Date().toISOString();
     p.createdAt = p.createdAt || now;
     p.updatedAt = now;
@@ -4089,6 +4322,15 @@
         values = { goal: (inputObj.userGoal || name), info: extra || '', time: '' };
         submittedNow = true;
       }
+      // 场景已从名称/需求中解析出必填槽位（如“准备产品经理面试”）→ 直接生成，不必再填表
+      if (!def.generic && !submittedNow) {
+        const autoVals = parseSceneGoalValues(def.key, text);
+        const requiredFilled = (def.slots || []).filter(sl => sl.required).every(sl => String(autoVals[sl.key] || '').trim());
+        if (requiredFilled && Object.keys(autoVals).length) {
+          values = autoVals;
+          submittedNow = true;
+        }
+      }
       const plan = buildScenePlan(def, values, { name, extra, submitted: submittedNow });
       const now = new Date().toISOString();
       const base = {
@@ -4103,6 +4345,17 @@
     };
     if (sceneDef) return finishScene(sceneDef);
 
+    // ①.5 小宠/异宠环境布置（仓鼠笼、兔笼、鸟笼、鱼缸等）：按物种给环境与禁忌
+    if (/仓鼠|兔子|兔兔|豚鼠|荷兰猪|龙猫|鹦鹉|小鸟|鸟笼|乌龟|刺猬|蜥蜴|守宫|鱼缸|小宠/.test(text) && /笼|窝|缸|箱|环境|布置|垫料|跑轮|造景|饲养/.test(text)) {
+      const body = customPlanSmallPet({ text, params });
+      const now = new Date().toISOString();
+      const merged = Object.assign({
+        type: 'habit', name, category: '宠物', icon: 'heart', color: '#C77BC4',
+        keywords: ['宠物', '小宠', '环境布置'], altIndex: 0, createdAt: now, updatedAt: now,
+      }, body, { name, category: '宠物', icon: 'heart', color: '#C77BC4', createdAt: now, updatedAt: now });
+      return finalizeCustomPlan(merged, { name, userGoal: inputObj.userGoal || text, text, extra });
+    }
+
     // ② 日常习惯型：沿用原有“关键词→固定今日建议”
     let cat = CUSTOM_PLAN_CATEGORIES.find(c => c.key === category);
     if (!cat && (category === 'auto' || !category)) cat = detectCustomCategory(text);
@@ -4112,6 +4365,11 @@
       return finishScene(genDef);
     }
 
+    // 整理类但对象不是房间/桌面（如整理邮票/文件/玩具）→ 走对象化最小闭环，不复用“收拾房间”模板
+    if (cat.key === '家务事务' && /整理|收拾|收纳/.test(text) && !/房间|桌面|床|客厅|厨房|卧室|衣柜|阳台|地面|洗碗|洗衣|拖地|杂物|抽屉|玄关|卫生间|全屋|桌面/.test(text) && /邮票|卡片|书籍|书本|文件|资料|票据|玩具|工具|收藏|首饰|化妆品|数据线|电脑文件|纸质/.test(text)) {
+      const genDef = SCENE_PLAN_REGISTRY.find(d => d.generic);
+      if (genDef) return finishScene(genDef);
+    }
     let body;
     switch (cat.key) {
       case '宠物': body = customPlanPet({ text, params }); break;
@@ -4335,7 +4593,7 @@
       let x = String(src || '');
       x = x.replace(/\d+\s*(分钟|min)/gi, ' ');
       x = x.replace(/幼儿园|学前|小班|中班|大班|小学低年级|小学高年级|低年级|高年级|小学|[一二三四五六]年级|初[一二三]|高[一二三]|初中|高中|大学|成人|职业|综合实践/g, ' ');
-      x = x.replace(/让孩子们|让孩子|让小朋友|让同学们|帮助学生|了解|认识|学习|学会|掌握|理解|教会|怎么讲|怎么教|怎么上|如何讲|如何教|如何上|请|帮我|给|一堂课|一节课|备课|上课|教学|分钟/g, ' ');
+      x = x.replace(/讲练结合|小组探究|教学方式|游戏化实物|游戏化|案例讨论|讲练|讲授|复习课|让孩子们|让孩子|让小朋友|让同学们|帮助学生|了解|认识|学习|学会|掌握|理解|教会|怎么讲|怎么教|怎么上|如何讲|如何教|如何上|请|帮我|给|一堂课|一节课|备课|上课|教学|分钟/g, ' ');
       x = x.replace(/^[的了关于讲教\s，。,.、:：]+|[的了关于讲教\s，。,.、:：]+$/g, '').trim();
       return x.replace(/\s+/g, ' ').trim();
     };
@@ -4422,9 +4680,27 @@
           { heading: '⚠️ 注意事项', items: ['不抢跑抽象符号、不做大量抽象算式训练，不布置书面练习', '单环节不超过 5 分钟，注意力分散就切律动', '用嗓保护与教具安全'] },
         ],
         alternatives: [
-          { title: '积木版', desc: '全程用积木摆一摆、合起来数一数', tips: [{ title: '积木摆一摆', durationOrAmount: `${minutes} 分钟`, keyPoint: '拿 3 块再加 2 块，数一数合起来' }] },
-          { title: '故事版', desc: '用小动物故事串起 5 个环节', tips: [{ title: '小兔故事', durationOrAmount: `${minutes} 分钟`, keyPoint: '小兔有 2 根胡萝卜，又得到 3 根' }] },
-          { title: '手指谣版', desc: '用手指和儿歌理解“合起来”', tips: [{ title: '手指谣', durationOrAmount: `${minutes} 分钟`, keyPoint: '边做动作边念儿歌' }] },
+          { title: '积木版', desc: '全程用积木摆一摆、合起来数一数', tips: [
+            { title: '积木故事导入', durationOrAmount: `${seg[0]} 分钟`, keyPoint: '小兔 2 根胡萝卜 + 妈妈给 3 根，用积木摆出来数一数' },
+            { title: '积木合起来', durationOrAmount: `${seg[1]} 分钟`, keyPoint: '每人 3 块积木 + 2 块，说“3 和 2 合起来是 5”' },
+            { title: '积木小超市', durationOrAmount: `${seg[2]} 分钟`, keyPoint: '抽数量卡摆积木当小老板，说出总数' },
+            { title: '积木律动儿歌', durationOrAmount: `${seg[3]} 分钟`, keyPoint: '边拍手边念“合起来”儿歌' },
+            { title: '收积木亲子任务', durationOrAmount: `${seg[4]} 分钟`, keyPoint: '回家和家长用积木/水果玩“合起来是几”' },
+          ] },
+          { title: '故事版', desc: '用小动物故事串起 5 个环节', tips: [
+            { title: '小兔分胡萝卜故事', durationOrAmount: `${seg[0]} 分钟`, keyPoint: '小兔有 2 根胡萝卜，妈妈又给 3 根，孩子用积木摆故事' },
+            { title: '帮小兔合起来', durationOrAmount: `${seg[1]} 分钟`, keyPoint: '先摆 3 根再添 2 根，边摆边说“合起来是 5”' },
+            { title: '动物餐厅游戏', durationOrAmount: `${seg[2]} 分钟`, keyPoint: '给小动物上菜：两份食物合起来一共几份' },
+            { title: '故事儿歌律动', durationOrAmount: `${seg[3]} 分钟`, keyPoint: '跟着节奏拍手念故事儿歌' },
+            { title: '回家讲故事', durationOrAmount: `${seg[4]} 分钟`, keyPoint: '把今天的小兔故事讲给家长听，和家长分水果' },
+          ] },
+          { title: '手指谣版', desc: '用手指和儿歌理解“合起来”', tips: [
+            { title: '手指故事导入', durationOrAmount: `${seg[0]} 分钟`, keyPoint: '伸出 2 根手指，再伸出 3 根，一共几根？' },
+            { title: '手指合起来', durationOrAmount: `${seg[1]} 分钟`, keyPoint: '一只手 3 根 + 另一只手 2 根，合起来数一数 5 根' },
+            { title: '手指游戏闯关', durationOrAmount: `${seg[2]} 分钟`, keyPoint: '听口令伸手指，合起来说出总数' },
+            { title: '手指谣跟唱', durationOrAmount: `${seg[3]} 分钟`, keyPoint: '边做动作边念数字手指谣' },
+            { title: '亲子手指游戏', durationOrAmount: `${seg[4]} 分钟`, keyPoint: '回家和家长玩“合起来是几”手指游戏' },
+          ] },
         ],
         metrics: { items: [{ label: '学段', value: gradeLabel }, { label: '总时长', value: `${minutes} 分钟` }, { label: '环节', value: '5 个短环节' }], dailyTarget: 5, unit: '个环节', track: 'tasks' },
         recordFields: { placeholder: `如：完成${gradeLabel}《${topic}》${minutes} 分钟游戏活动，孩子们…` },
@@ -4696,10 +4972,10 @@
 
   // —— 律师：案件梳理 / 时间线 ——
   function buildCaseTimelinePlan(inputs) {
-    const caseType = occVal(inputs, 'caseType', '待填写案由');
+    const caseType = occVal(inputs, 'caseType', '民间借贷纠纷');
     const stage = occVal(inputs, 'stage', '庭前准备');
-    const dispute = occVal(inputs, 'dispute', '待梳理核心争议');
-    const evidence = occVal(inputs, 'evidence', '待核实证据');
+    const dispute = occVal(inputs, 'dispute', '借款是否实际交付');
+    const evidence = occVal(inputs, 'evidence', '转账记录 / 借条原件');
     return {
       category: '案件管理',
       conclusion: `${caseType}（${stage}）：先搭时间线、明确「${dispute}」争议焦点、列出证据与待核实项，再定下一步`,
@@ -4744,8 +5020,8 @@
 
   // —— 律师：法规与判例检索 ——
   function buildLawSearchPlan(inputs) {
-    const field = occVal(inputs, 'field', '待填写领域');
-    const kwRaw = occVal(inputs, 'keyword', '待填写关键词');
+    const field = occVal(inputs, 'field', '合同纠纷');
+    const kwRaw = occVal(inputs, 'keyword', '违约金 调整');
     const question = occVal(inputs, 'question', '');
     const query = `${kwRaw} ${field}`.trim();
     return {
@@ -4791,7 +5067,7 @@
   // —— 律师：文书 / 庭审准备 ——
   function buildDocPrepPlan(inputs) {
     const docType = occVal(inputs, 'docType', '起诉状/答辩状');
-    const points = occVal(inputs, 'points', '待填写案件要点');
+    const points = occVal(inputs, 'points', '请求返还借款及利息');
     return {
       category: '文书管理',
       conclusion: `${docType}（${points}）：先列结构提纲 → 核对当事人/事实/请求/证据 → 检查格式与风险点`,
@@ -4835,7 +5111,7 @@
 
   // —— 科研：领域追踪 / 论文阅读 ——
   function buildFieldWatchPlan(inputs) {
-    const direction = occVal(inputs, 'direction', '待填写研究方向');
+    const direction = occVal(inputs, 'direction', '大模型推理加速');
     const kwRaw = occVal(inputs, 'keyword', direction);
     const weeklyGoal = occVal(inputs, 'weeklyGoal', '读论文');
     const query = `${kwRaw} review OR survey`.trim();
@@ -4881,7 +5157,7 @@
 
   // —— 科研：实验 / 论文写作 ——
   function buildResearchWritePlan(inputs) {
-    const topic = occVal(inputs, 'topic', '待填写课题');
+    const topic = occVal(inputs, 'topic', '钙钛矿稳定性研究');
     const stage = occVal(inputs, 'stage', '实验设计');
     const checklistMap = {
       '实验设计': ['明确研究问题与假设', '确定变量、对照与样本量', '列出材料/设备/数据记录表', '检查安全与伦理审批要求', '预实验/小规模验证'],
@@ -5786,6 +6062,1419 @@
     return base;
   }
 
+  /* ==========================================================================
+     DemandPlanEngine：上下文感知 → 意图解析 → 硬规则校验 → 方案生成 → 反馈微调 → 缓存/每日微调
+     纯前端无 SQLite：PlanCache 使用浏览器本地持久层（localStorage），失败自动降级内存；
+     任何异常都不向界面抛出原始错误。
+     ========================================================================== */
+  const PLAN_CACHE_KEY = 'wisdom_plan_cache_v1';
+  let _planMemCache = {};
+  function _planCacheLoad() {
+    try {
+      const raw = localStorage.getItem(PLAN_CACHE_KEY);
+      if (raw) {
+        const o = JSON.parse(raw);
+        if (o && typeof o === 'object') { _planMemCache = o; return o; }
+      }
+    } catch (_) { /* 存储不可用或损坏 → 使用内存降级 */ }
+    return _planMemCache || {};
+  }
+  function _planCacheSave(db) {
+    _planMemCache = db || {};
+    try { localStorage.setItem(PLAN_CACHE_KEY, JSON.stringify(_planMemCache)); } catch (_) { /* 配额/隐私模式：保留内存 */ }
+  }
+  const PlanCache = {
+    get(key) {
+      try { const db = _planCacheLoad(); return db[key] ? JSON.parse(JSON.stringify(db[key])) : null; } catch (_) { return null; }
+    },
+    set(key, entry) {
+      try {
+        const db = _planCacheLoad();
+        const e = Object.assign({}, entry, { key, updatedAt: new Date().toISOString() });
+        db[key] = e; _planCacheSave(db); return e;
+      } catch (_) { return entry; }
+    },
+    remove(key) { try { const db = _planCacheLoad(); delete db[key]; _planCacheSave(db); } catch (_) {} },
+    list() { try { return Object.values(_planCacheLoad()); } catch (_) { return []; } },
+    clear() { try { _planMemCache = {}; localStorage.removeItem(PLAN_CACHE_KEY); } catch (_) {} },
+    status() { try { localStorage.getItem(PLAN_CACHE_KEY); return 'localStorage'; } catch (_) { return 'memory'; } },
+  };
+
+  function _safeJSONClone(o) { try { return JSON.parse(JSON.stringify(o)); } catch (_) { return Object.assign({}, o); } }
+
+  /* ---------- 1. ContextResolver：跨模块状态 ---------- */
+  function ContextResolver(state) {
+    const s = state || {};
+    const today = todayKey();
+    const now = new Date();
+    const safe = (o) => (o && typeof o === 'object') ? o : {};
+    const sleepLogs = safe(s.sleep && s.sleep.logs);
+    let sleepLog = sleepLogs[today] || null;
+    if (!sleepLog) {
+      const keys = Object.keys(sleepLogs).sort();
+      for (let i = keys.length - 1; i >= 0; i--) { if (sleepLogs[keys[i]]) { sleepLog = sleepLogs[keys[i]]; break; } }
+    }
+    const sleepHours = (sleepLog && typeof sleepLog.hours === 'number') ? sleepLog.hours : null;
+    const sleepLow = sleepHours != null && sleepHours < 6;
+    const mood = String((s.moods && s.moods[today]) || '');
+    const sleepy = sleepLow || mood === 'sleepy';
+
+    const periodState = safe(s.period);
+    let cycleDay = null;
+    if (periodState.lastStartDate) {
+      try {
+        const rawDay = cycleDayOn(periodState, now);
+        if (rawDay != null) cycleDay = rawDay;
+        else {
+          const [sy, sm, sd] = periodState.lastStartDate.split('-').map(Number);
+          const start = new Date(sy, sm - 1, sd);
+          const td = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+          const diff = Math.floor((td - start) / 86400000);
+          const len = periodState.cycleLength || 28;
+          if (diff >= 0) cycleDay = ((diff % len) + len) % len + 1;
+        }
+      } catch (_) { cycleDay = null; }
+    }
+    const pain = Math.max(0, Math.min(10, Number(periodState.painToday != null ? periodState.painToday : (periodState.pain || 0)) || 0));
+    const periodEarly = cycleDay != null && cycleDay <= 2;
+    const periodActive = cycleDay != null && cycleDay <= 5;
+    const periodSevere = periodEarly || pain >= 6 || (periodActive && pain >= 6);
+
+    const mealPrefs = safe(s.meals && s.meals.prefs);
+    const allergies = Array.isArray(mealPrefs.allergies) ? mealPrefs.allergies.slice() : [];
+    const lactose = isLactoseFree(allergies) || /乳糖不耐/.test(String(mealPrefs.note || ''));
+
+    const weather = safe(s.weather);
+    const rainy = /雨|雪|雷/.test(String(weather.condition || '')) || Number(weather.precip || 0) >= 50;
+    const temperature = Number(weather.temperature != null ? weather.temperature : 20);
+    const cold = temperature <= 12;
+    const cool = temperature < 18;
+
+    const fitLogs = safe(s.fitness && s.fitness.logs);
+    const todayFit = fitLogs[today] || null;
+    const sportsLogs = safe(s.sports && s.sports.logs);
+    const workoutDone = !!(todayFit && todayFit.done) || !!(sportsLogs[today] && sportsLogs[today].activity);
+    const yFit = fitLogs[addDaysKey(-1)] || null;
+    const highIntensityYesterday = !!(yFit && yFit.done && /高/.test(String(yFit.intensity || '')));
+    const todayHighIntensity = !!(todayFit && todayFit.done && /高/.test(String(todayFit.intensity || '')));
+
+    let cTotal = 0, cDone = 0;
+    for (let i = 1; i <= 7; i++) {
+      const dk = addDaysKey(-i);
+      const lg = fitLogs[dk];
+      if (lg) { cTotal++; if (lg.done) cDone++; }
+    }
+    const recentCompletionRate = cTotal ? Math.round((cDone / cTotal) * 100) / 100 : null;
+
+    const occupationId = s.occupationId || 'office';
+    const occPreset = getOccupationPreset(occupationId);
+    const feedbackHistory = Array.isArray(s.feedbackHistory) ? s.feedbackHistory.slice(-30) : [];
+    const feedbackTexts = (module) => feedbackHistory
+      .filter(f => f && (!module || f.module === module || f.module === 'global'))
+      .map(f => String(f.text || ''));
+
+    return {
+      state: s, today, now, hour: now.getHours(), weekday: now.getDay() === 0 ? 7 : now.getDay(),
+      occupationId, occupationName: occPreset ? occPreset.name : '上班族',
+      sleepHours, sleepLow, sleepy, mood,
+      cycleDay, pain, periodEarly, periodActive, periodSevere,
+      allergies, lactose,
+      temperature, rainy, cold, cool, weatherSummary: `${temperature}°C ${weather.condition || ''}`.trim(),
+      workoutDone, highIntensityYesterday, todayHighIntensity, recentCompletionRate,
+      feedbackHistory, feedback: feedbackTexts,
+      mealGoal: mealPrefs.goal || 'maintain', mealMinutes: mealPrefs.minutes || 30, mealPeople: mealPrefs.people || 1,
+    };
+  }
+
+  /* ---------- 2. IntentParser：自然语言 + 表单 + 快捷选项 → 结构化参数 ---------- */
+  const ING_VOCAB = ['西红柿', '番茄', '鸡蛋', '鸡胸肉', '鸡胸', '西兰花', '胡萝卜', '土豆', '青椒', '黄瓜', '白菜', '菠菜', '豆腐', '牛肉', '猪肉', '瘦肉', '虾', '鲈鱼', '带鱼', '鱼', '茄子', '冬瓜', '木耳', '豆芽', '芹菜', '韭菜', '洋葱', '菜花', '菜花', '莲藕', '西葫芦', '苦瓜', '丝瓜', '香菇', '金针菇', '生菜', '油麦菜', '空心菜', '燕麦', '牛奶', '面包', '吐司', '米饭', '面条', '荞麦面', '粉丝', '紫菜', '海带', '排骨', '鸡翅', '鸡腿', '火腿', '培根', '玉米', '红薯', '山药', '南瓜', '花生', '腰果', '杏仁', '酸奶', '奶酪'];
+
+  function extractIngredientsFromText(text, baseIngredients) {
+    const found = [];
+    const push = (w) => {
+      let norm = String(w || '').trim();
+      if (!norm) return;
+      if (norm === '番茄') norm = '西红柿';
+      if (norm === '鸡胸') norm = '鸡胸肉';
+      if (norm === '鱼') norm = '鱼';
+      if (!found.includes(norm)) found.push(norm);
+    };
+    const baseRaw = String(baseIngredients || '').split(/[,，、;；\s]+/).filter(Boolean);
+    baseRaw.forEach(push);
+    let rest = String(text || '');
+    const sorted = ING_VOCAB.slice().sort((a, b) => b.length - a.length);
+    // 先处理“鸡蛋西红柿”这类连写
+    sorted.forEach(w => {
+      if (rest.includes(w)) {
+        push(w);
+        rest = rest.split(w).join(' ');
+      }
+    });
+    return found;
+  }
+
+  function _extractMinutes(text, fields, dflt) {
+    const m = String(text || '').match(/(\d{1,3})\s*(分钟|min)/i);
+    if (m) return Math.max(3, Math.min(180, parseInt(m[1], 10)));
+    const f = fields && fields.minutes;
+    if (f !== undefined && f !== null && String(f).trim() !== '' && !Number.isNaN(parseInt(f, 10))) return Math.max(3, Math.min(180, parseInt(f, 10)));
+    return dflt;
+  }
+
+  function IntentParser(module, text, fields, state, ctx) {
+    const raw = String(text || '').trim();
+    const f = fields || {};
+    const t = raw;
+    const cx = ctx || ContextResolver(state || {});
+    const out = { module, raw, inferred: [], defaults: [], source: Object.keys(f).length ? '表单+自然语言' : '自然语言', notes: [] };
+
+    if (module === 'lesson' || module === 'prepare_lesson') {
+      const li = parseLessonInputs(raw, f);
+      out.grade = li.grade; out.subject = li.subject; out.topic = li.topic;
+      out.minutes = parseInt(li.minutes, 10); out.method = li.method; out.level = li.level;
+      out.notes = li.notes || [];
+      out.defaults = out.notes.slice();
+      out.inferred = [`学段「${li.grade}」`, `学科「${li.subject}」`, `课题「${li.topic}」`, `时长 ${li.minutes} 分钟`, `方式 ${li.method}`];
+      out.lessonInputs = { grade: li.grade, subject: li.subject, topic: li.topic, minutes: li.minutes, method: li.method, level: li.level };
+      return out;
+    }
+
+    if (module === 'fitness') {
+      const dfltMin = 15;
+      out.minutes = _extractMinutes(t, f, dfltMin);
+      const hasMin = /(\d{1,3})\s*(分钟|min)/i.test(t) || (f.minutes && String(f.minutes).trim() !== '');
+      let goal = /增肌|力量|长肌肉|壮|练胸|练背/.test(t) ? 'muscle'
+        : /减脂|减肥|瘦|燃脂|暴汗|出汗|体脂/.test(t) ? 'fatLoss'
+        : 'shape';
+      if (f.goal && !/增肌|减脂|瘦|燃脂|塑形|力量/.test(t)) goal = f.goal;
+      let focus = 'full';
+      if (/肚|腹|核心|腰|马甲线|小肚子|小腹/.test(t)) focus = 'core';
+      else if (/腿|臀|下肢|翘臀/.test(t)) focus = 'legs';
+      else if (/胸|俯卧撑/.test(t)) focus = 'chest';
+      else if (/背|划船|引体/.test(t)) focus = 'back';
+      else if (/肩|手臂|臂|拜拜肉|推举|弯举/.test(t)) focus = 'arms';
+      else if (/放松|拉伸|舒缓|恢复|轻柔|不累|瑜伽/.test(t)) focus = 'recovery';
+      else if (f.focus) focus = f.focus;
+      const aimedBelly = /瘦肚子|减肚子|小肚子|肚子|腹|马甲线|腰/.test(t);
+      if (aimedBelly && goal === 'shape') goal = 'fatLoss';
+      let level = /有基础|进阶|老手|经常练|练过/.test(t) ? 'trained' : 'beginner';
+      if (f.level && !/新手|零基础|进阶|老手/.test(t)) level = f.level;
+      let equipment = 'none';
+      if (/哑铃/.test(t)) equipment = 'dumbbell';
+      else if (/弹力带/.test(t)) equipment = 'band';
+      else if (/椅子|凳/.test(t)) equipment = 'chair';
+      else if (/墙/.test(t)) equipment = 'wall';
+      else if (f.equipment && !/无器械|徒手|没器械/.test(t)) equipment = f.equipment;
+      let quiet = /宿舍|不吵|静音|低噪|楼上|夜里|晚上练/.test(t) || /只要室内|室内|不想出门/.test(t) || !!f.quiet;
+      let feel = /太累|好累|疲惫|累了|没力气|不想动|很困|没睡好|没精神/.test(t) ? 'tired'
+        : /酸痛|酸胀/.test(t) ? 'sore'
+        : (f.feel || 'normal');
+      const periodHint = /生理期|经期|月经|大姨妈|痛经/.test(t);
+      const painMatch = t.match(/(?:痛经|疼痛)\s*(\d{1,2})\s*分?/);
+      const pain = painMatch ? parseInt(painMatch[1], 10) : (periodHint ? Math.max(cx.pain || 0, 6) : (cx.pain || 0));
+      const jointCare = /膝盖|膝痛|腰疼|腰痛|腰不舒服|手腕|旧伤|关节痛/.test(t);
+      const fb = cx.feedback('fitness');
+      if (fb.some(x => /太累|好累|疲惫/.test(x)) && !/太简单|加量|猛一点/.test(t)) feel = 'tired';
+      if (fb.some(x => /太难|做不到/.test(x))) level = 'beginner';
+      if (fb.some(x => /没器械|无器械|徒手/.test(x)) && !/哑铃|弹力带/.test(t)) equipment = 'none';
+      const ctxForcesGentle = periodHint || cx.periodEarly || cx.periodSevere || cx.sleepLow || cx.highIntensityYesterday;
+      let gentle = feel === 'tired' || feel === 'sore' || jointCare || ctxForcesGentle || /舒缓|拉伸|放松|轻柔|不累/.test(t);
+      const reasons = [];
+      if (periodHint || cx.periodEarly || cx.periodSevere) reasons.push(`生理期第 ${cx.cycleDay || (periodHint ? 1 : '?')} 天${pain >= 6 ? ' · 痛经 ' + pain + '/10' : ''} → 垫上舒缓、RPE≤4、无跳跃`);
+      else if (cx.sleepLow) reasons.push(`昨晚仅睡 ${cx.sleepHours}h → 自动降为舒缓/拉伸，不安排高强度`);
+      else if (cx.highIntensityYesterday) reasons.push('昨天做过高强度训练 → 今天不堆高强度，安排恢复');
+      else if (feel === 'tired') reasons.push('按你的状态：今天太累 → 换舒缓恢复版');
+      else if (jointCare) reasons.push('有腰/膝/腕不适 → 避开冲击与高风险动作，换低冲击版本');
+      out.goal = goal; out.focus = focus; out.aimedBelly = aimedBelly; out.level = level; out.equipment = equipment;
+      out.quiet = quiet; out.indoor = /只要室内|室内|不想出门/.test(t); out.feel = feel; out.gentle = !!gentle;
+      out.periodHint = periodHint; out.pain = pain; out.jointCare = jointCare; out.contextNotes = reasons;
+      out.variant = Number(f.variant || 0);
+      if (!hasMin) out.defaults.push(`未填写时长，已按 ${out.minutes} 分钟默认`);
+      if (!/新手|零基础|有基础|进阶|老手/.test(t) && !f.level) out.defaults.push('未指定水平，已按新手友好默认');
+      if (!/哑铃|弹力带|椅子|墙|无器械|徒手|没器械/.test(t) && !f.equipment) out.defaults.push('未指定器械，已按无器械默认');
+      const goalLabel = goal === 'muscle' ? '增肌' : goal === 'fatLoss' ? '减脂' : '塑形';
+      const focusLabel = (FITNESS_FOCUSES.find(x => x.key === focus) || {}).label || '全身';
+      const eqLabel = (FITNESS_EQUIPMENTS.find(x => x.key === equipment) || {}).label || '无器械';
+      out.inferred = [`目标：${goalLabel}`, `重点：${focusLabel}`, `时长 ${out.minutes} 分钟`, out.gentle ? '舒缓恢复模式' : (level === 'beginner' ? '新手友好' : '有基础'), eqLabel];
+      return out;
+    }
+
+    if (module === 'meals') {
+      out.minutes = _extractMinutes(t, f, 20);
+      const hasMin = /(\d{1,3})\s*(分钟|min)/i.test(t) || (f.minutes && String(f.minutes).trim() !== '');
+      out.goal = /增肌|高蛋白|长肌肉/.test(t) ? 'muscle' : /减脂|减肥|瘦|低卡|控制热量|轻食/.test(t) ? 'fatLoss' : /塑形/.test(t) ? 'shape' : (f.goal || 'maintain');
+      out.ingredients = extractIngredientsFromText(t, f.ingredients);
+      const allergySet = new Set((Array.isArray(f.allergies) ? f.allergies : []).map(String));
+      if (/乳糖不耐|乳制品过敏|不吃乳制品|不喝牛奶|不要牛奶|无乳/.test(t)) allergySet.add('乳糖');
+      if ((cx.feedback('meals') || []).some(x => /乳糖不耐/.test(String(x)))) allergySet.add('乳糖');
+      if ((cx.feedback('meals') || []).some(x => /清淡/.test(String(x))) && !f.feel) out._preferLight = true;
+      ['乳糖', '麸质', '鸡蛋', '大豆', '海鲜', '花生', '坚果'].forEach(a => {
+        if (a === '鸡蛋' && /鸡蛋西红柿|西红柿鸡蛋|番茄炒蛋/.test(t)) return;
+        if (new RegExp('对?' + a + '过敏|不吃' + a + '|忌' + a).test(t)) allergySet.add(a);
+      });
+      out.allergies = [...allergySet];
+      out.lactose = allergySet.has('乳糖') || allergySet.has('乳制品');
+      out.feel = /生理期|经期|月经/.test(t) ? 'period' : /疲惫|好累|太累/.test(t) ? 'tired' : /感冒|着凉/.test(t) ? 'cold' : (f.feel || 'normal');
+      const pm = t.match(/(\d{1,2})\s*人/);
+      out.people = pm ? Math.max(1, Math.min(10, parseInt(pm[1], 10))) : (Number(f.people) || cx.mealPeople || 1);
+      out.periodHint = out.feel === 'period' || cx.periodEarly || cx.periodSevere;
+      out.variant = Number(f.variant || 0);
+      if (!hasMin) out.defaults.push(`未填写时长，已按 ${out.minutes} 分钟快手默认`);
+      if (!out.ingredients.length) out.defaults.push('未填写现有食材，已按目标搭配推荐');
+      if (out.lactose) out.inferred.push('乳糖不耐 → 全方案排除乳制品并给平替');
+      if (out.ingredients.length) out.inferred.push('现有食材：' + out.ingredients.join('、'));
+      out.inferred.push(`目标 ${out.goal} · ${out.minutes} 分钟`);
+      return out;
+    }
+
+    if (module === 'sleep') {
+      let hours = cx.sleepHours;
+      const hm = t.match(/(\d{1,2}(?:\.\d+)?)\s*(小时|h)/i);
+      if (hm) hours = parseFloat(hm[1]);
+      else if (/不足?6\s*(小时|h)|<6\s*(小时|h)?|只睡了?[四五六]小时|睡得少|没睡够/.test(t)) hours = (hours != null && hours < 6) ? hours : 5.2;
+      if (hours == null && f.hours && !Number.isNaN(parseFloat(f.hours))) hours = parseFloat(f.hours);
+      out.hours = hours;
+      out.lowSleep = (hours != null && hours < 6) || cx.sleepLow;
+      out.caffeine = /咖啡|咖啡因|奶茶|浓茶|美式|拿铁|茶多酚/.test(t) || !!f.caffeine;
+      out.overwork = /加班|脑子停不下来|停不下来|想太多|大脑兴奋|赶工|工作到很晚|思绪|焦虑/.test(t) || !!f.overwork;
+      out.tired = /困|很累|疲惫|没睡好|没精神|没睡够/.test(t) || cx.sleepLow || /很困/.test(t);
+      out.late = /熬夜|太晚睡|睡得晚|晚睡/.test(t) || (hours != null && hours < 6);
+      out.insomnia = /睡不着|失眠|躺下.*清醒|翻来覆去/.test(t) || /睡不着|失眠/.test(String(f.note || ''));
+      out.earlyWake = /早醒|半夜醒|凌晨醒/.test(t);
+      if (out.lowSleep) out.inferred.push(`昨晚睡眠 ${hours != null ? hours + 'h' : '不足 6h'} → 午休 20 分钟 + 今晚提前上床`);
+      if (out.caffeine) out.inferred.push('咖啡因影响 → 物理降温 + 4-7-8 呼吸');
+      if (out.overwork) out.inferred.push('加班/大脑兴奋 → Brain dump + 降温 + 呼吸');
+      if (hours == null) out.defaults.push('未记录昨晚睡眠，已按目标作息默认');
+      if (!out.lowSleep && !out.caffeine && !out.overwork && !out.insomnia && !out.earlyWake) out.inferred.push('按日常作息维护方案生成');
+      return out;
+    }
+
+    if (module === 'period') {
+      let pain = null;
+      const pm = t.match(/(?:痛经|疼痛|疼|痛)\s*(?:评分|程度)?\s*[:：]?\s*(\d{1,2})\s*分?/);
+      if (pm) pain = Math.max(0, Math.min(10, parseInt(pm[1], 10)));
+      if (/痛经\s*(?:≥|>=|大于等于)?\s*(?:6|7|8|9|10)|(?:6|7|8|9|10)\s*分(?:以上)?|剧痛|很痛|痛得厉害|疼得厉害|痛经明显/.test(t)) pain = Math.max(pain == null ? 0 : pain, 7);
+      if (/轻微|一点点|不太痛|轻微不适|隐痛/.test(t)) pain = pain == null ? 3 : Math.min(pain, 3);
+      if (/不痛|无痛|没感觉/.test(t)) pain = 0;
+      if (/没时间|没空/.test(t)) out.rushed = true;
+      let dayOverride = null;
+      if (/第\s*[12]\s*(?:~|~|～|-|到|、)?\s*[12]?\s*天/.test(t) || /经期第1天|经期第2天/.test(t)) dayOverride = 2;
+      const dm = t.match(/第\s*(\d{1,2})\s*天/);
+      if (dm) dayOverride = parseInt(dm[1], 10);
+      out.day = dayOverride != null ? dayOverride : cx.cycleDay;
+      out.dayOverride = dayOverride;
+      out.pain = pain != null ? pain : (cx.pain || 0);
+      out.early = out.day != null && out.day <= 2;
+      out.severe = out.early || out.pain >= 6;
+      out.variant = Number(f.variant || 0);
+      out.inferred = [out.day != null ? `周期第 ${out.day} 天` : '未记录周期起点', `疼痛评分 ${out.pain}/10`, out.severe ? '垫上舒缓 RPE≤4 无跳跃' : '按周期阶段护理'];
+      if (dayOverride == null && cx.cycleDay == null) out.defaults.push('未记录经期开始日，先按一般经期护理生成');
+      return out;
+    }
+
+    // 自定义 / 职业模块 / 通用
+    out.minutes = _extractMinutes(t, f, null);
+    out.gentle = /太累|好累|疲惫|舒缓|轻松点|简单点|太难/.test(t);
+    out.harder = /太简单|加量|难一点|进阶/.test(t);
+    out.quiet = /只要室内|室内|不想出门|在下雨|不方便出门/.test(t);
+    out.noEquipment = /没器械|无器械|徒手/.test(t);
+    out.lactose = /乳糖不耐|不吃乳制品/.test(t);
+    out.indoor = out.quiet;
+    out.day = cx.cycleDay;
+    out.periodHint = /生理期|经期|痛经/.test(t) || cx.periodEarly || cx.periodSevere;
+    out.variant = Number(f.variant || 0);
+    out.domain = f.domain || '';
+    if (out.minutes != null && !/(\d{1,3})\s*(分钟|min)/i.test(t)) out.defaults.push(`已按 ${out.minutes} 分钟默认`);
+    out.inferred = [raw ? '已解析你的具体需求' : '按默认参数生成'].concat(out.minutes ? [`时长 ${out.minutes} 分钟`] : []);
+    return out;
+  }
+
+  /* ---------- 反馈解析：一句话微调 ---------- */
+  function parseFeedbackFlags(text) {
+    const t = String(text || '').trim();
+    const fl = { raw: t, gentle: false, easier: false, harder: false, shorter: false, minutes: null, indoor: false, noEquipment: false, lactose: false, game: false, variant: false, jointCare: false, pain: null, caffeine: false, overwork: false, tired: false, insomnia: false, summary: [] };
+    if (!t) return fl;
+    if (/太累|好累|累了|疲惫|没力气|不想动|很困|太困/.test(t)) { fl.gentle = true; fl.tired = true; fl.summary.push('降低强度/换舒缓版'); }
+    if (/太难|做不到|太挑战|不会/.test(t)) { fl.easier = true; fl.summary.push('降低难度'); }
+    if (/太简单|太轻松|不够累|加量|难一点|进阶/.test(t)) { fl.harder = true; fl.summary.push('提高一点挑战'); }
+    if (/没时间|来不及|时间不够|赶时间|缩短/.test(t)) { fl.shorter = true; fl.summary.push('缩短时长'); }
+    const mm = t.match(/(\d{1,3})\s*(分钟|min)/i);
+    if (mm) { fl.minutes = Math.max(3, Math.min(180, parseInt(mm[1], 10))); fl.summary.push(`时长改为 ${fl.minutes} 分钟`); }
+    if (/只要室内|室内|不想出门|下雨|不方便出门/.test(t)) { fl.indoor = true; fl.summary.push('改为室内/低噪音'); }
+    if (/没器械|无器械|徒手|没有器械/.test(t)) { fl.noEquipment = true; fl.summary.push('只用无器械动作'); }
+    if (/乳糖不耐|乳制品|不喝牛奶|不要牛奶|不吃奶/.test(t)) { fl.lactose = true; fl.summary.push('排除乳制品并给平替'); }
+    if (/亲子游戏|游戏化|改成游戏|故事版|积木版/.test(t)) { fl.game = true; fl.summary.push('改为游戏化/亲子版本'); }
+    if (/换一个|换一套|换换|不喜欢|腻了|换个口味|换别的/.test(t)) { fl.variant = true; fl.summary.push('换同受众的另一套方案'); }
+    if (/膝盖|膝痛|腰疼|腰痛|受伤|关节/.test(t)) { fl.jointCare = true; fl.gentle = true; fl.summary.push('避开冲击/高风险动作'); }
+    const pm = t.match(/(?:痛经|疼痛)\s*(\d{1,2})\s*分?/);
+    if (pm) { fl.pain = Math.max(0, Math.min(10, parseInt(pm[1], 10))); fl.summary.push(`疼痛评分 ${fl.pain}/10`); }
+    if (/咖啡|咖啡因|奶茶|浓茶/.test(t)) { fl.caffeine = true; fl.summary.push('处理咖啡因影响'); }
+    if (/加班|脑子停不下来|想太多/.test(t)) { fl.overwork = true; fl.summary.push('处理大脑兴奋'); }
+    if (/睡不着|失眠/.test(t)) { fl.insomnia = true; fl.summary.push('换入睡放松流程'); }
+    return fl;
+  }
+
+  /* ---------- 3. RuleValidator：领域硬规则校验 ---------- */
+  function _stripNegated(text) {
+    return String(text || '').replace(/(不|无|避免|禁止|不要|别|勿|不能|不做|不含|排除|代替|替代|平替|换成|改用|严禁|不再)[^，。；;\n]{0,40}/g, ' ');
+  }
+  function _planText(p) {
+    const parts = [p.conclusion, p.cardConclusion, p.cardReason];
+    (p.reasons || []).forEach(x => parts.push(x));
+    (p.tasks || []).forEach(t => parts.push(t.title, t.desc, t.amountOrDuration, t.tips, ...(t.alternatives || [])));
+    (p.keyPrompts || []).forEach(x => parts.push(x));
+    (p.examples || []).forEach(x => parts.push(x));
+    (p.safetyTips || []).forEach(x => parts.push(x));
+    (p.details || []).forEach(d => { parts.push(d.heading); (d.items || []).forEach(x => parts.push(x)); });
+    (p.alternatives || []).forEach(a => { parts.push(a.title, a.desc); (a.tips || []).forEach(t => parts.push(t.title, t.keyPoint)); });
+    return parts.filter(Boolean).map(String).join('\n');
+  }
+  function RuleValidator(module, plan, parsed, ctx) {
+    const issues = [];
+    const p = plan || {};
+    const pr = parsed || {};
+    const cx = ctx || {};
+    const text = _planText(p);
+    const posText = _stripNegated(text);
+    if (/通用学科|通用年级|本节课课题|易混点与实际应用/.test(text)) issues.push('出现占位词');
+    if (!Array.isArray(p.tasks) || p.tasks.length < 3) issues.push('任务少于 3 条');
+    if (Array.isArray(p.tasks) && p.tasks.length > 6) issues.push('任务超过 6 条');
+    if (!Array.isArray(p.reasons) || p.reasons.length < 2) issues.push('理由少于 2 条');
+    if (!Array.isArray(p.safetyTips) || !p.safetyTips.length) issues.push('缺少安全提示');
+    if (/^(注意坚持|多运动|均衡饮食|早点睡)[。.!！]?$/.test(String(p.conclusion || '').trim())) issues.push('结论为空话');
+
+    const isLessonCtx = module === 'lesson' || module === 'prepare_lesson'
+      || (module === 'custom' && pr.domain === 'teacher' && (pr.lessonInputs || /幼儿园|学前|小学|初中|高中|大学|年级/.test(String(pr.grade || ''))));
+    if (isLessonCtx) {
+      const grade = String((pr.grade || (pr.lessonInputs && pr.lessonInputs.grade) || (pr.parsed && pr.parsed.grade) || ''));
+      if (/幼儿园|学前|小班|中班|大班/.test(grade)) {
+        if (/45\s*分钟/.test(text)) issues.push('幼儿园出现 45 分钟');
+        if (/自学教材|书面刷题/.test(text)) issues.push('幼儿园出现不适用方法');
+        if (!/游戏|积木|实物|故事|手指/.test(text)) issues.push('幼儿园缺少游戏化/实物化');
+        const arr = Array.isArray(p.tasks) ? p.tasks : [];
+        if (arr.length < 4 || arr.length > 5) issues.push('幼儿园应为 4~5 个短环节');
+        arr.forEach(t => {
+          const m = String(t.amountOrDuration || t.title || '').match(/(\d{1,2})\s*分钟/);
+          if (m && parseInt(m[1], 10) > 5) issues.push('幼儿园单环节超过 5 分钟');
+        });
+      }
+    }
+    if (module === 'fitness') {
+      const gentle = !!(pr.gentle || pr.feel === 'tired' || pr.jointCare || cx.periodEarly || cx.periodSevere || cx.sleepLow);
+      if (gentle && /(跳跃|开合跳|波比|高抬腿|登山跑|HIIT|冲刺)/i.test(posText)) issues.push('舒缓/经期/疲劳场景仍含高强度跳跃动作');
+      if (pr.aimedBelly && !/局部减脂不存在|不能局部减脂|不存在局部减脂/.test(text)) issues.push('瘦肚子方案未说明局部减脂不存在');
+    }
+    if (module === 'meals') {
+      const lactose = !!(pr.lactose || cx.lactose || (Array.isArray(pr.allergies) && pr.allergies.some(a => /乳糖|乳制品/.test(String(a)))));
+      if (lactose) {
+        if (!/无乳糖|豆浆|燕麦奶|平替|排除乳制品/.test(text)) issues.push('乳糖不耐方案缺少排除与平替说明');
+        if (/(喝|加入?|倒入?|放|吃|配|来)[^，。；\n]{0,8}(牛奶|酸奶|奶酪|黄油|奶油|芝士)/.test(posText)) issues.push('乳糖不耐方案仍含乳制品');
+      }
+      const toks = allergenTokensFor(pr.allergies || []);
+      if (toks.length) {
+        const bad = toks.filter(tok => new RegExp('(吃|喝|加入?|放入?|倒入?|主要食材[^，。；]{0,10})[^，。；\\n]{0,8}' + tok).test(posText));
+        if (bad.length) issues.push('含过敏原：' + bad.join('、'));
+      }
+    }
+    if (module === 'sleep') {
+      const low = !!(pr.lowSleep || cx.sleepLow);
+      if (low) {
+        if (!/午休|补觉|小睡/.test(text)) issues.push('睡眠不足缺少午休安排');
+        if (!/20\s*分钟/.test(text)) issues.push('午休应为 20 分钟');
+        if (!/提前|早于|上床/.test(text)) issues.push('缺少今晚提前上床');
+      }
+      if (pr.caffeine) {
+        if (!/降温|淋浴|泡脚|体温/.test(text) || !/4-7-8|呼吸/.test(text)) issues.push('咖啡因影响缺少物理降温+呼吸');
+      }
+      if (pr.overwork) {
+        if (!/Brain\s*dump|写下|写下来|清空|待办清单/i.test(text) || !/降温|呼吸|淋浴|泡脚/.test(text)) issues.push('大脑兴奋缺少 Brain dump/降温/呼吸');
+      }
+    }
+    if (module === 'period') {
+      const severe = !!(pr.severe || cx.periodEarly || cx.periodSevere);
+      if (severe) {
+        if (/(开合跳|波比|跳跃|高抬腿|HIIT|倒立|大重量)/i.test(posText)) issues.push('经期/痛经方案含跳跃或高强度');
+        if (!/RPE\s*[≤<=]?\s*4|舒缓|低强度/.test(text)) issues.push('经期方案未标注 RPE≤4/舒缓');
+        if (!/热敷|温热|补铁/.test(text)) issues.push('经期方案缺少热敷/温热补铁');
+        if (!/就医|医生/.test(text)) issues.push('经期方案缺少就医边界');
+      }
+    }
+    if ((module === 'custom' && (pr.domain === 'lawyer' || pr.domain === 'law'))) {
+      if (/(法|条例|解释|规定|办法|法典)[^，。；\n]{0,14}第\s*[一二三四五六七八九十百千0-9]+\s*条|第\s*[一二三四五六七八九十百千0-9]+\s*条[^，。；\n]{0,8}(规定|之规定)|《[^》]{2,20}》\s*第\s*[一二三四五六七八九十百千0-9]+\s*条/.test(text)) issues.push('疑似编造具体法条编号');
+      if (!/官方|不替代|核验/.test(text)) issues.push('法律方案缺少官方来源/核验提示');
+    }
+    if ((module === 'custom' && (pr.domain === 'researcher' || pr.domain === 'student')) || module === 'research') {
+      if (/\b10\.\d{4,9}\/\S+/.test(text) || /arXiv:\s*\d{4}\.\d{4,5}/i.test(text)) issues.push('疑似编造论文 DOI/编号');
+      if (pr.domain === 'researcher' && !/不编造|不以官方|核验|检索入口|arXiv|PubMed|Scholar/.test(text)) issues.push('科研方案缺少检索入口/不编造提示');
+    }
+    return { ok: issues.length === 0, issues };
+  }
+
+  /* ---------- 4. 统一方案规整 ---------- */
+  function normalizeEnginePlan(plan, module, parsed, ctx, fallback) {
+    const src = _safeJSONClone(plan || {});
+    const fb = fallback ? _safeJSONClone(fallback) : {};
+    const p = Object.assign({}, fb, src);
+    p.module = module;
+    p.parsed = Object.assign({}, fb.parsed || {}, src.parsed || {}, parsed || {});
+    if (parsed && parsed.lessonInputs) p.parsed.lessonInputs = Object.assign({}, parsed.lessonInputs);
+    p.userGoal = p.userGoal || p.parsed.raw || (parsed && parsed.raw) || p.title || '';
+    if (!p.conclusion) p.conclusion = fb.conclusion || p.cardConclusion || '';
+    if (!p.conclusion) p.conclusion = '今日方案已生成，按下面步骤执行即可';
+    p.cardConclusion = p.conclusion;
+    p.cardReason = p.cardReason || fb.cardReason || (p.reasons && p.reasons[0]) || '';
+
+    let reasons = Array.isArray(src.reasons) ? src.reasons.filter(Boolean).map(String) : [];
+    if (reasons.length < 2 && Array.isArray(fb.reasons)) {
+      fb.reasons.forEach(r => { if (reasons.length < 4 && !reasons.includes(r)) reasons.push(String(r)); });
+    }
+    if (reasons.length < 2) {
+      const defaults = (p.parsed && p.parsed.defaults) || [];
+      defaults.forEach(r => { if (reasons.length < 3 && !reasons.includes(r)) reasons.push(String(r)); });
+    }
+    if (reasons.length < 2) reasons.push('已按你的输入与当前身体/环境状态生成可执行步骤');
+    p.reasons = reasons.slice(0, 4);
+
+    const normTasks = (arr) => (Array.isArray(arr) ? arr : []).map((t, i) => {
+      if (typeof t === 'string') return { title: t, desc: '', amountOrDuration: '10 分钟', tips: '', alternatives: [], done: false };
+      return {
+        title: String(t.title || t.name || t.dish || ('步骤 ' + (i + 1))),
+        desc: String(t.desc || t.detail || t.keyPoint || t.tips || ''),
+        amountOrDuration: String(t.amountOrDuration || t.durationOrAmount || t.prescription || t.reps || '10 分钟'),
+        tips: String(t.tips || t.keyPoint || t.cue || t.desc || ''),
+        alternatives: Array.isArray(t.alternatives) ? t.alternatives.map(String) : (Array.isArray(t.alts) ? t.alts.map(String) : []),
+        done: false,
+      };
+    });
+    let tasks = normTasks(src.tasks);
+    if (tasks.length < 3 && Array.isArray(fb.tasks)) {
+      normTasks(fb.tasks).forEach(t => { if (tasks.length < 6 && !tasks.some(x => x.title === t.title)) tasks.push(t); });
+    }
+    if (tasks.length > 6) tasks = tasks.slice(0, 6);
+    if (!tasks.length) tasks = normTasks(fb.tasks);
+    p.tasks = tasks;
+
+    const arrStr = (v, fbArr) => {
+      let a = Array.isArray(v) ? v.filter(Boolean).map(String) : [];
+      if (!a.length && Array.isArray(fbArr)) a = fbArr.filter(Boolean).map(String);
+      return a;
+    };
+    p.keyPrompts = arrStr(src.keyPrompts, fb.keyPrompts);
+    if (!p.keyPrompts.length) p.keyPrompts = p.tasks.slice(0, 3).map(t => `${t.title}：${t.tips || t.desc || '按要点完成'}`.slice(0, 80));
+    p.examples = arrStr(src.examples, fb.examples);
+    if (!p.examples.length) p.examples = p.tasks.slice(0, 2).map(t => `${t.title}：${(t.desc || t.tips || '').slice(0, 60)}`);
+    p.safetyTips = arrStr(src.safetyTips, fb.safetyTips);
+    if (!p.safetyTips.length) p.safetyTips = ['量力而行，身体不适或涉及健康/法律/财务等专业问题请咨询专业人员'];
+
+    let alts = Array.isArray(src.alternatives) ? src.alternatives : [];
+    if (!alts.length && Array.isArray(fb.alternatives)) alts = fb.alternatives;
+    if (!alts.length) alts = [
+      { title: '缩短版', desc: '时间不够时只做前两步，每步 5~10 分钟。', tips: p.tasks.slice(0, 2).map(t => ({ title: t.title, durationOrAmount: '5~10 分钟', keyPoint: t.tips || t.desc })) },
+    ];
+    p.alternatives = alts.map(a => ({
+      title: String(a.title || '备选方案'),
+      desc: String(a.desc || a.description || ''),
+      tips: Array.isArray(a.tips) ? a.tips.map(t => ({ title: String(t.title || ''), durationOrAmount: String(t.durationOrAmount || t.amountOrDuration || ''), keyPoint: String(t.keyPoint || t.tips || t.desc || '') })) : [],
+    }));
+
+    if (!p.metrics || typeof p.metrics !== 'object') p.metrics = fb.metrics || { items: [] };
+    if (!Array.isArray(p.metrics.items)) p.metrics.items = [];
+    if (!p.metrics.items.length && fb.metrics && Array.isArray(fb.metrics.items)) p.metrics.items = fb.metrics.items;
+    if (!p.metrics.items.length) p.metrics.items = [{ label: '今日任务', value: p.tasks.length + ' 项' }];
+    if (!p.metrics.dailyTarget) p.metrics.dailyTarget = p.tasks.length;
+    if (!p.metrics.unit) p.metrics.unit = '项';
+    if (!p.metrics.track) p.metrics.track = 'tasks';
+
+    if (!Array.isArray(p.details) || !p.details.length) p.details = Array.isArray(fb.details) ? fb.details : [];
+    if (!Array.isArray(p.dailyTips) || !p.dailyTips.length) {
+      p.dailyTips = p.tasks.map(t => ({ title: t.title, durationOrAmount: t.amountOrDuration, keyPoint: t.desc || t.tips }));
+    }
+    if (!Array.isArray(p.library)) p.library = [];
+    if (!p.library.length && Array.isArray(fb.library)) p.library = fb.library;
+    if (!p.library.length) {
+      (p.details || []).forEach(sec => (sec.items || []).forEach(it => {
+        const str = String(it); const idx = str.indexOf('：');
+        p.library.push({ category: sec.heading || '清单', title: idx > 0 ? str.slice(0, idx) : str.slice(0, 16), desc: idx > 0 ? str.slice(idx + 1) : str, keywords: ((sec.heading || '') + ' ' + str).toLowerCase() });
+      }));
+      if (!p.library.length) p.library.push({ category: '说明', title: p.title || p.name || module, desc: p.conclusion, keywords: module });
+    }
+    p.visualization = Object.assign({ type: 'tasks', title: '今日完成进度与近 7 天趋势', note: '勾选任务或打卡后自动更新' }, fb.visualization || {}, src.visualization || {});
+    p.recordFields = Object.assign({ placeholder: '记录今天完成了什么…' }, fb.recordFields || {}, src.recordFields || {});
+    if (!p.subtitle) p.subtitle = fb.subtitle || '';
+    ['lookup', 'type', 'sceneKey', 'sceneLabel', 'slots', 'sceneValues', 'generated', 'extra', 'presetId', 'occupationId', 'icon', 'color'].forEach(k => {
+      if (p[k] === undefined && fb[k] !== undefined) p[k] = fb[k];
+    });
+    if (!p.updatedAt) p.updatedAt = new Date().toISOString();
+    return p;
+  }
+
+  /* ---------- 5. PlanGenerator：本地参数化生成 ---------- */
+  function buildEngineLessonPlan(parsed, ctx, state, opts) {
+    const inputs = parsed.lessonInputs || { grade: parsed.grade, subject: parsed.subject, topic: parsed.topic, minutes: parsed.minutes, method: parsed.method, level: parsed.level };
+    if (parsed.feedback && parsed.feedback.raw) {
+      // 微调：时长/方法/难度
+      if (parsed.easier) inputs.minutes = String(Math.max(10, Math.round(parseInt(inputs.minutes, 10) * 0.8)));
+      if (parsed.harder) inputs.level = (inputs.level ? inputs.level + '；' : '') + '需要更有挑战的分层任务';
+    }
+    const plan = buildLessonPlan(inputs);
+    plan.parsed = Object.assign({}, parsed, { lesson: inputs });
+    return plan;
+  }
+
+  function _fitEx(id) { return FITNESS_LIBRARY.find(e => e.id === id) || null; }
+  function _fitTaskFromEx(ex, sets, tag) {
+    const alt = (ex.alt || []).map(a => `${a.c} → 换「${a.n}」(${a.p})`);
+    if (!alt.length) alt.push('降阶：减少次数/缩短时间，动作放慢；刺痛立即停止');
+    return {
+      title: ex.name,
+      desc: (ex.cues || []).join('；') || '动作放慢，保持呼吸',
+      amountOrDuration: sets ? `${sets} 组 × ${ex.reps}` : ex.reps,
+      tips: (ex.cues || [])[0] || '动作标准优先，保持呼吸均匀',
+      alternatives: alt,
+    };
+  }
+  function buildEngineFitnessPlan(parsed, ctx, state, opts) {
+    const cx = ctx || ContextResolver(state || {});
+    const pr = parsed || {};
+    const minutes = Math.max(5, Math.min(120, parseInt(pr.minutes, 10) || 15));
+    const goal = pr.goal || 'shape';
+    const focus = pr.focus || 'full';
+    const level = pr.level || 'beginner';
+    const equipment = pr.equipment || 'none';
+    const gentle = !!pr.gentle || pr.feel === 'tired' || pr.feel === 'sore' || !!pr.jointCare || cx.periodEarly || cx.periodSevere || cx.sleepLow || cx.highIntensityYesterday;
+    const periodActive = !!(pr.periodHint || cx.periodEarly || cx.periodSevere);
+    const reasons = [];
+    const ctxNotes = Array.isArray(pr.contextNotes) ? pr.contextNotes.slice() : [];
+    const gentleMin = Math.min(minutes, periodActive || pr.feel === 'tired' ? 12 : 15);
+    const usedMin = gentle ? gentleMin : minutes;
+
+    let tasks = [];
+    let title = '';
+    let intensity = '中等';
+    let rpe = 'RPE 5~6';
+    let kcal = Math.round(usedMin * 7);
+
+    if (gentle) {
+      intensity = '低'; rpe = 'RPE≤4';
+      const ids = periodActive
+        ? ['cat_cow', 'breathing', 'child_pose', 'neck_stretch', 'shoulder_stretch', 'hamstring_stretch']
+        : (pr.jointCare ? ['cat_cow', 'breathing', 'glute_bridge', 'dead_bug', 'neck_stretch', 'shoulder_stretch'] : ['cat_cow', 'child_pose', 'breathing', 'neck_stretch', 'shoulder_stretch', 'glute_bridge']);
+      const picked = ids.map(_fitEx).filter(Boolean).slice(0, 5);
+      while (picked.length < 3) picked.push(_fitEx('breathing'));
+      tasks = picked.map((ex, i) => _fitTaskFromEx(ex, (ex.id === 'breathing' ? 0 : 2), 'gentle'));
+      if (periodActive) {
+        tasks[Math.min(tasks.length - 1, 1)].desc = '垫上缓慢进行，RPE≤4，不跳跃、不倒立、不挤压腹部；不适立刻停';
+      }
+      title = `${usedMin} 分钟垫上舒缓恢复（${periodActive ? '经期友好' : (pr.jointCare ? '低冲击护腰膝' : '舒缓拉伸')} · RPE≤4 · 无跳跃）`;
+      kcal = Math.round(usedMin * 3.2);
+      reasons.push(`已按「${usedMin} 分钟舒缓恢复 · 无跳跃 · RPE≤4」生成`);
+      reasons.push(ctxNotes[0] || (periodActive ? '生理期第 1~2 天/痛经≥6 → 改垫上舒缓，避免跳跃、倒立和腹部挤压' : pr.jointCare ? '腰/膝/腕不适 → 避开冲击和负重，换低冲击动作' : '按你的状态降低强度：今天以恢复为主，不安排高强度'));
+    } else if (pr.aimedBelly || focus === 'core') {
+      const ids = ['dead_bug', 'plank', 'bicycle_crunch', 'glute_bridge', 'jog_in_place'];
+      if (pr.quiet) ids[4] = 'march';
+      const picked = ids.map(_fitEx).filter(Boolean);
+      tasks = [
+        { title: '热身：原地踏步 + 猫牛式（2 分钟）', desc: '先原地踏步 60 秒，再做猫牛式 8 次，活动腰背和髋部', amountOrDuration: '2 分钟', tips: '呼吸均匀，不憋气', alternatives: ['只做原地踏步 1 分钟'] },
+        ...picked.slice(0, 4).map(ex => _fitTaskFromEx(ex, 3, 'core')),
+        _fitTaskFromEx(picked[4] || _fitEx('jog_in_place'), 2, 'cardio'),
+      ];
+      title = `瘦肚子 ${usedMin} 分钟：核心塑形 + 全身燃脂（无器械${level === 'beginner' ? ' · 新手友好' : ''}）`;
+      intensity = '中等'; rpe = 'RPE 5~6'; kcal = Math.round(usedMin * 7.5);
+      reasons.push(`已按「瘦肚子 · ${usedMin} 分钟 · 无器械 · ${level === 'beginner' ? '新手' : '有基础'}」生成：核心塑形 + 低冲击有氧`);
+      reasons.push('局部减脂不存在：脂肪是全身消耗的，卷腹不能定向减肚子；方案靠核心塑形 + 有氧 + 饮食热量缺口共同起效');
+      reasons.push(cx.workoutDone ? '今天已运动过 → 本方案作为补充，量力完成' : '今天还没运动 → 5 个动作共 ' + usedMin + ' 分钟，先完成第一组就算开始');
+      if (cx.workoutDone) { /* keep */ }
+    } else {
+      const groupsMap = { full: null, chest: ['胸', '臂'], back: ['背', '臂'], legs: ['腿', '臀'], arms: ['肩', '臂'], recovery: ['恢复'] };
+      const groups = groupsMap[focus] || null;
+      let pool = FITNESS_LIBRARY.filter(ex => {
+        if (groups && !groups.includes(ex.group)) return false;
+        if (pr.quiet && NOISY_EXERCISES[ex.id]) return false;
+        const need = EQUIPMENT_NEEDS[ex.id];
+        if (need && need !== equipment) return false;
+        if (pr.jointCare && (ex.risks || []).some(r => /膝|腰/.test(r))) return false;
+        return true;
+      });
+      if (pool.length < 3) pool = FITNESS_LIBRARY.filter(ex => !(pr.quiet && NOISY_EXERCISES[ex.id]) && (!EQUIPMENT_NEEDS[ex.id] || EQUIPMENT_NEEDS[ex.id] === equipment));
+      const seenGroups = {};
+      const picked = [];
+      const order = ['核心', '臀', '腿', '背', '胸', '肩', '臂', '心肺', '恢复'];
+      for (let round = 0; picked.length < 5 && round < 8; round++) {
+        for (const g of (groups || order)) {
+          const ex = pool.find(e => e.group === g && !picked.includes(e) && (seenGroups[g] || 0) <= round);
+          if (ex && picked.length < 5) { picked.push(ex); seenGroups[g] = (seenGroups[g] || 0) + 1; }
+        }
+      }
+      pool.forEach(ex => { if (picked.length < 5 && !picked.includes(ex)) picked.push(ex); });
+      tasks = picked.slice(0, 5).map(ex => _fitTaskFromEx(ex, 3, 'main'));
+      const goalLabel = goal === 'muscle' ? '增肌力量' : goal === 'fatLoss' ? '减脂燃脂' : '全身塑形';
+      title = `${goalLabel} ${usedMin} 分钟（${focus === 'full' ? '全身' : (FITNESS_FOCUSES.find(x => x.key === focus) || {}).label || focus} · ${equipment === 'none' ? '无器械' : equipment} · ${level === 'beginner' ? '新手' : '有基础'}）`;
+      intensity = level === 'beginner' ? '中低' : '中高'; rpe = level === 'beginner' ? 'RPE 5~6' : 'RPE 6~7'; kcal = Math.round(usedMin * (goal === 'fatLoss' ? 8 : 6.5));
+      reasons.push(`已按「${goalLabel} · ${usedMin} 分钟 · ${equipment === 'none' ? '无器械' : equipment} · ${level === 'beginner' ? '新手' : '有基础'}」生成 ${tasks.length} 个动作`);
+      if (pr.quiet) reasons.push('已避开跳跃/高噪音动作，适合宿舍或夜间');
+      if (pr.jointCare) reasons.push('已避开对腰/膝有风险的动作');
+      ctxNotes.forEach(n => { if (!reasons.includes(n)) reasons.push(n); });
+      if (!reasons.length) reasons.push('按你的目标选择动作，组间休息 30~60 秒');
+    }
+
+    if (pr.feedback && pr.feedback.raw) {
+      reasons.unshift(`已按你的微调「${pr.feedback.raw}」重算：${(pr.feedback.summary || []).join('、') || '调整强度与时长'}`);
+    }
+    if (reasons.length < 2) reasons.push('组间休息 30~60 秒，动作标准优先于数量');
+    reasons.splice(4);
+
+    const mainBtn = gentle
+      ? { title: '如果今天连拉伸也不想做', desc: '只做 3 分钟腹式呼吸 + 颈肩放松也算完成。', tips: [{ title: '腹式呼吸 3 分钟', durationOrAmount: '3 分钟', keyPoint: '吸气 4 秒、呼气 6 秒，肩颈放松' }] }
+      : { title: '更短 8 分钟版', desc: '只做前 3 个动作，各 2 组，保持训练连续性。', tips: tasks.slice(0, 3).map(t => ({ title: t.title, durationOrAmount: '2 组', keyPoint: t.tips })) };
+    const alt2 = gentle
+      ? { title: '睡前 5 分钟版', desc: '只保留腹式呼吸 + 一个拉伸动作。', tips: tasks.slice(0, 2).map(t => ({ title: t.title, durationOrAmount: '3 分钟', keyPoint: t.tips })) }
+      : { title: pr.quiet ? '低噪音版' : '无跳跃舒缓版', desc: '去掉冲击动作，放慢节奏，仍保留核心塑形。', tips: tasks.slice(0, 3).map(t => ({ title: t.title, durationOrAmount: '2 组', keyPoint: '放慢速度，不跳跃' })) };
+
+    const safety = [];
+    if (pr.aimedBelly || focus === 'core') safety.push('局部减脂不存在：仰卧起坐/卷腹不能定向减掉肚子脂肪；靠全身热量缺口 + 核心塑形 + 有氧，腰围才会变化');
+    if (gentle) safety.push(`今天已按状态降强度：${rpe}，无跳跃、不憋气；如果仍不适就只做呼吸放松`);
+    if (periodActive) safety.push('生理期第 1~2 天或痛经≥6：只做垫上舒缓，禁止跳跃、HIIT、大重量负重和倒立；疼痛持续加重、止痛药无效或经量异常增多请及时就医');
+    if (pr.jointCare) safety.push('腰/膝/腕不适：出现关节刺痛立即停止，换成低冲击替代动作；有旧伤或基础疾病先咨询医生');
+    safety.push('新手先保证动作标准：每组最后 1~2 次感觉吃力即可；出现头晕、胸闷、关节刺痛立即停止');
+    safety.push('练前热身 2 分钟、练后拉伸 2 分钟；组间休息 30~60 秒，别憋气');
+
+    const plan = {
+      module: 'fitness', icon: 'fitness', color: '#6B9B6E',
+      title, conclusion: title, cardConclusion: title,
+      cardReason: reasons[0] || '',
+      reasons,
+      tasks,
+      keyPrompts: tasks.map(t => `${t.title}：${t.tips}`),
+      examples: tasks.slice(0, 3).map(t => `${t.title} · ${t.amountOrDuration}：${t.desc}`),
+      safetyTips: safety,
+      alternatives: [mainBtn, alt2],
+      details: [
+        { heading: '🎯 训练方案', items: [`目标：${title}`, `强度：${intensity} · ${rpe}`, `预计消耗：约 ${kcal} 千卡`, `组间休息 30~60 秒；动作标准优先于数量`] },
+        { heading: '🧭 动作与替代', items: tasks.map(t => `${t.title} · ${t.amountOrDuration}：${t.desc}${t.alternatives && t.alternatives.length ? '（替代：' + t.alternatives.join('；') + '）' : ''}`) },
+        { heading: '⚠️ 禁忌与调整', items: safety },
+      ],
+      metrics: { items: [{ label: '时长', value: `${usedMin} 分钟` }, { label: '强度', value: `${intensity} · ${rpe}` }, { label: '动作', value: `${tasks.length} 个` }, { label: '预计消耗', value: `约 ${kcal} 千卡` }], dailyTarget: tasks.length, unit: '个动作', track: 'tasks' },
+      visualization: { type: 'tasks', title: '今日动作完成与近 7 天训练时长', note: '勾选动作、完成计时器打卡，近 7 天图表自动更新' },
+      recordFields: { placeholder: `如：完成「${title}」，${tasks.length} 个动作，体感/完成组次…` },
+      userGoal: pr.raw || title,
+      parsed: pr,
+    };
+    return plan;
+  }
+
+  function _dishNutrition(name, ings) {
+    const table = {
+      '鸡蛋': { kcal: 140, protein: 12 }, '西红柿': { kcal: 30, protein: 1.5 }, '番茄': { kcal: 30, protein: 1.5 },
+      '鸡胸肉': { kcal: 165, protein: 31 }, '西兰花': { kcal: 35, protein: 3 }, '牛肉': { kcal: 190, protein: 26 },
+      '猪肉': { kcal: 220, protein: 20 }, '豆腐': { kcal: 90, protein: 9 }, '菠菜': { kcal: 25, protein: 3 },
+      '米饭': { kcal: 116, protein: 2.6 }, '面条': { kcal: 140, protein: 5 }, '燕麦': { kcal: 120, protein: 4 },
+      '虾': { kcal: 100, protein: 20 }, '鱼': { kcal: 130, protein: 20 }, '土豆': { kcal: 80, protein: 2 },
+      '黄瓜': { kcal: 15, protein: 1 }, '白菜': { kcal: 20, protein: 1.5 }, '胡萝卜': { kcal: 40, protein: 1 },
+      '青椒': { kcal: 25, protein: 1 }, '茄子': { kcal: 30, protein: 1 }, '冬瓜': { kcal: 15, protein: 0.5 },
+    };
+    let kcal = 60; // 少量油/调料
+    let protein = 0;
+    (ings || []).forEach(ing => {
+      const hit = Object.keys(table).find(k => String(ing).includes(k));
+      if (hit) { kcal += table[hit].kcal; protein += table[hit].protein; }
+    });
+    if (!protein) protein = Math.round(kcal / 25);
+    return { kcal: Math.round(kcal / 10) * 10, protein: Math.max(6, Math.round(protein)) };
+  }
+  function buildEngineMealsPlan(parsed, ctx, state, opts) {
+    const cx = ctx || ContextResolver(state || {});
+    const pr = parsed || {};
+    const minutes = Math.max(5, Math.min(60, parseInt(pr.minutes, 10) || 20));
+    const goal = pr.goal || 'maintain';
+    const allergies = Array.isArray(pr.allergies) ? pr.allergies.slice() : (cx.allergies || []).slice();
+    const lactose = !!(pr.lactose || isLactoseFree(allergies) || cx.lactose);
+    if (lactose && !allergies.some(a => /乳糖|乳制品/.test(a))) allergies.push('乳糖');
+    const ings = Array.isArray(pr.ingredients) && pr.ingredients.length ? pr.ingredients.slice() : [];
+    const feel = pr.feel || 'normal';
+    const people = pr.people || 1;
+    const reasons = [];
+    let tasks = [];
+    let title = '';
+    let kcal = 0, protein = 0;
+    let dishName = '';
+    let ingredientsList = [];
+    let steps = [];
+    let swapLines = [];
+
+    const allMatches = matchDishes(ings.join(','));
+    let candidates = allMatches.filter(m => !hasAllergen(m.name + ' ' + (m.ing || []).join(' '), allergies));
+    const filteredOut = allMatches.filter(m => hasAllergen(m.name + ' ' + (m.ing || []).join(' '), allergies));
+    if (filteredOut.length) reasons.push(`已排除含忌口的菜：${filteredOut.slice(0, 3).map(d => d.name).join('、')}`);
+    if (lactose) reasons.push('乳糖不耐 → 全方案排除牛奶/酸奶/奶酪/黄油/奶油，并给出平替');
+
+    if (candidates.length) {
+      const chosen = candidates.filter(d => d.min <= Math.max(minutes + 5, 15))[0] || candidates[0];
+      dishName = chosen.name;
+      const ingsUsed = chosen.ing.filter(i => ings.some(h => normalizeIng(h) === normalizeIng(i) || h.includes(normalizeIng(i)) || normalizeIng(i).includes(h)));
+      const nutr = _dishNutrition(chosen.name, ingsUsed.length ? ingsUsed : chosen.ing);
+      kcal = nutr.kcal; protein = nutr.protein;
+      const canMakeNow = chosen.missing.filter(m => !/油|盐|葱|蒜|姜|糖|酱/.test(m));
+      reasons.push(`你现有 ${ings.join('、')} → 优先推荐现在就能做的「${dishName}」（约 ${chosen.min} 分钟）`);
+      if (canMakeNow.length) reasons.push(`还差配料：${canMakeNow.join('、')}，可省略或替换成现有调料`);
+      else reasons.push('食材齐全，不需要先买菜，10 分钟内可完成');
+      reasons.push(`目标 ${goal === 'fatLoss' ? '减脂' : goal === 'muscle' ? '增肌' : goal === 'shape' ? '塑形' : '均衡'} → 少油快炒 + 半份主食 + 一份蔬菜，约 ${kcal} 千卡 / 蛋白质 ${protein}g`);
+      if (feel === 'period' || cx.periodEarly || cx.periodSevere) reasons.push('生理期/经期 → 选温热好消化的做法，搭配温热补铁食材');
+      ingredientsList = ingsUsed.length ? ingsUsed : chosen.ing;
+      steps = dishName === '西红柿炒鸡蛋'
+        ? ['西红柿 1~2 个洗净切块；鸡蛋 2 个加少许盐打散', '热锅少油（约 5g），倒入蛋液快速滑炒至刚凝固盛出', '锅中留底油下西红柿，中火炒出汁（可加 1 勺水），倒回鸡蛋合炒 30 秒调味出锅']
+        : [`把 ${ingredientsList.join('、')} 洗净切好`, `热锅少油，按易熟程度依次下锅翻炒/煮熟`, '少盐少酱调味，尝味后出锅；保证食材完全熟透'];
+    } else if (ings.length) {
+      // 已有食材但没有匹配菜（或全被忌口过滤）：按食材组合给通用快手菜
+      dishName = ings.slice(0, 2).join(' + ') + ' 快手小炒';
+      const nutr = _dishNutrition(dishName, ings);
+      kcal = nutr.kcal; protein = nutr.protein;
+      ingredientsList = ings;
+      reasons.push(`现有食材 ${ings.join('、')} 没有命中固定菜谱，已按食材生成「${dishName}」做法`);
+      reasons.push(`目标 ${goal === 'fatLoss' ? '减脂' : goal === 'muscle' ? '增肌' : '均衡'} → 少油少盐，配半份主食 + 一份蔬菜，约 ${kcal} 千卡 / 蛋白质 ${protein}g`);
+      steps = [`把 ${ings.join('、')} 洗净切好`, '热锅少油，先下不易熟的食材，再下易熟食材快炒/煮熟', '少盐少酱调味，鸡蛋/肉类务必炒熟煮透后出锅'];
+    } else {
+      // 无食材：按目标/状态推荐组合
+      const combos = {
+        fatLoss: { name: '番茄炒蛋 + 清炒西兰花 + 半碗杂粮饭', ings: ['西红柿', '鸡蛋', '西兰花', '米饭'], steps: ['西红柿切块、鸡蛋打散；西兰花掰小朵焯水 1 分钟', '少油炒蛋盛出，下西红柿炒出汁后合炒，少盐调味', '另起锅少油清炒西兰花；配半碗杂粮饭（约 100g）一起装盘'], kcal: 470, protein: 24 },
+        muscle: { name: '鸡胸肉炒西兰花 + 杂粮饭', ings: ['鸡胸肉', '西兰花', '米饭'], steps: ['鸡胸肉切块用少许盐/黑胡椒抓匀，西兰花焯水', '少油煎炒鸡胸至变色熟透，下西兰花合炒', '配一碗杂粮饭（约 150g），少盐调味'], kcal: 560, protein: 45 },
+        period: { name: '番茄牛肉汤面 + 烫菠菜', ings: ['西红柿', '牛肉', '菠菜', '面条'], steps: ['牛肉切薄片焯水去浮沫；西红柿切块炒软加水煮开', '下面条煮熟，放牛肉片和菠菜烫熟', '少盐调味，趁温热吃；避免同餐浓茶咖啡'], kcal: 520, protein: 30 },
+        maintain: { name: '番茄炒蛋 + 蒜蓉菠菜 + 杂粮饭', ings: ['西红柿', '鸡蛋', '菠菜', '米饭'], steps: ['西红柿切块、鸡蛋打散；菠菜洗净', '少油炒蛋盛出，再炒西红柿合炒出锅', '蒜蓉少油炒菠菜，配一碗杂粮饭'], kcal: 520, protein: 24 },
+      };
+      const periodNow = feel === 'period' || cx.periodEarly || cx.periodSevere;
+      const key = periodNow ? 'period' : (goal === 'fatLoss' ? 'fatLoss' : goal === 'muscle' ? 'muscle' : 'maintain');
+      const combo = combos[key];
+      dishName = combo.name; ingredientsList = combo.ings; steps = combo.steps; kcal = combo.kcal; protein = combo.protein;
+      reasons.push(`没填写现有食材 → 按${goal === 'fatLoss' ? '减脂' : goal === 'muscle' ? '增肌' : feel === 'period' ? '经期温热补铁' : '均衡'}目标搭配「${dishName}」（约 ${kcal} 千卡 / 蛋白质 ${protein}g）`);
+    }
+
+    //  lactose / allergen safety
+    if (lactose) {
+      swapLines.push('饮品平替：无糖豆浆 / 燕麦奶 / 无乳糖牛奶（三选一）；大豆过敏者选燕麦奶或无乳糖牛奶');
+      swapLines.push('烹饪用油用植物油，不用黄油/奶油；避开奶茶、拿铁、奶油浓汤、芝士焗饭、奶油蛋糕');
+    }
+    if (allergies.some(a => /鸡蛋/.test(String(a)))) swapLines.push('鸡蛋过敏：把鸡蛋换成鸡胸肉/豆腐/虾（海鲜不过敏时）');
+    if (allergies.some(a => /大豆/.test(String(a)))) swapLines.push('大豆过敏：豆浆换成燕麦奶或无乳糖牛奶，豆腐换成鸡蛋/鸡肉');
+    if (allergies.some(a => /海鲜/.test(String(a)))) swapLines.push('海鲜过敏：鱼虾换成鸡蛋/鸡胸肉/豆腐');
+
+    const isDish10 = minutes <= 12;
+    tasks.push({
+      title: `备菜（${Math.max(1, Math.round(minutes * 0.25))} 分钟）`,
+      desc: `准备：${ingredientsList.join('、')}；洗净切好，鸡蛋打散/肉类切薄（${people > 1 ? people + ' 人份' : '1 人份'}）`,
+      amountOrDuration: `${Math.max(1, Math.round(minutes * 0.25))} 分钟`,
+      tips: '先烧一壶水/洗好锅，边备菜边热锅省时间', alternatives: ['昨晚提前洗切好放冰箱'],
+    });
+    tasks.push({
+      title: `快手烹饪：${dishName}（${Math.max(3, Math.round(minutes * 0.5))} 分钟）`,
+      desc: steps.join(' → '),
+      amountOrDuration: `${Math.max(3, Math.round(minutes * 0.5))} 分钟`,
+      tips: isDish10 ? '10 分钟版：少油大火快炒，鸡蛋刚凝固就盛出更嫩' : '少油少盐，鸡蛋和肉类务必炒熟煮透',
+      alternatives: ['想更省事：番茄蛋汤（水开后下番茄和蛋液，3 分钟出锅）'],
+    });
+    const sideKcal = 110;
+    const tPrep = Math.max(1, Math.round(minutes * 0.2));
+    const tCook = Math.max(3, Math.round(minutes * 0.5));
+    const tSide = Math.max(1, minutes - tPrep - tCook - 2);
+    tasks[0].title = `备菜（${tPrep} 分钟）`; tasks[0].amountOrDuration = `${tPrep} 分钟`;
+    tasks[1].title = `快手烹饪：${dishName}（${tCook} 分钟）`; tasks[1].amountOrDuration = `${tCook} 分钟`;
+    tasks.push({
+      title: `搭配主食与蔬菜（${tSide} 分钟）`,
+      desc: `配半碗米饭/杂粮饭（约 100g，约 110 千卡）+ 一份清炒/白灼青菜；合计约 ${kcal + sideKcal} 千卡，蛋白质约 ${protein}g`,
+      amountOrDuration: `${tSide} 分钟`,
+      tips: '减脂期主食减半但别不吃；增肌期主食加到一碗',
+      alternatives: ['主食换玉米/红薯/燕麦'],
+    });
+    tasks.push({
+      title: lactose ? '避开乳制品与过敏原（1 分钟）' : '过敏原与搭配检查（1 分钟）',
+      desc: lactose ? '本餐不加牛奶、黄油、奶油、奶酪；饮品选无糖豆浆/燕麦奶/无乳糖牛奶；外食避开奶油浓汤和芝士类' : (allergies.length ? '已排除：' + allergies.join('、') + '；开火前再核对配料表' : '生熟分开，少油少盐；如鸡蛋过敏可换鸡胸肉/豆腐'),
+      amountOrDuration: '1 分钟',
+      tips: lactose ? '乳糖不耐平替：无糖豆浆 / 燕麦奶 / 无乳糖牛奶' : '配料表里“乳清/奶粉/黄油/奶油”也算乳制品',
+      alternatives: ['外出就餐：点清炒时蔬 + 清蒸鱼/白灼虾 + 半碗饭'],
+    });
+    tasks.push({
+      title: '吃完打卡并记录体感',
+      desc: `记录吃了几分饱、是否胀气/不适，方便明天调整份量`,
+      amountOrDuration: '1 分钟',
+      tips: '七分饱，细嚼慢咽', alternatives: ['只记一句感受'],
+    });
+
+    goalTitle();
+    function goalTitle() {
+      const gLabel = goal === 'fatLoss' ? '减脂' : goal === 'muscle' ? '增肌' : goal === 'shape' ? '塑形' : '均衡';
+      title = `${gLabel} · ${minutes} 分钟 · ${dishName}（约 ${kcal + sideKcal} 千卡 · 蛋白质约 ${protein}g${lactose ? ' · 已排除乳制品' : ''}）`;
+    }
+    reasons.unshift(`已解析「${minutes} 分钟 · ${goal === 'fatLoss' ? '减脂' : goal === 'muscle' ? '增肌' : goal === 'shape' ? '塑形' : '均衡'}${ings.length ? ' · 食材 ' + ings.join('、') : ''}${lactose ? ' · 乳糖不耐' : ''}」→ 生成具体菜谱与步骤`);
+    if (cx.todayHighIntensity) reasons.splice(2, 0, '今天已完成高强度训练 → 晚餐蛋白质略增（加一个鸡蛋或一杯无糖豆浆），并注意补水与拉伸恢复');
+    if (feel === 'period' || cx.periodEarly || cx.periodSevere) reasons.splice(2, 0, '生理期 → 优先温热熟食 + 补铁食材（红肉/鸭血/菠菜 + 维C水果）');
+    reasons.splice(4);
+
+    const safety = [];
+    if (lactose) safety.push('乳糖不耐：全方案已排除牛奶、酸奶、奶酪、黄油、奶油、芝士；平替选无糖豆浆/燕麦奶/无乳糖牛奶，牛奶过敏或大豆过敏请对应选择');
+    if (allergies.length) safety.push('已标记过敏原：' + allergies.filter(a => !/乳糖/.test(a)).join('、') + '（如有请核对配料；' + (lactose ? '乳糖不耐' : '过敏') + '严重或出现呼吸困难立即就医）');
+    if (feel === 'period' || cx.periodEarly || cx.periodSevere) safety.push('经期优先温热熟食，搭配红肉/动物血/菠菜等含铁食物 + 维C水果；避免同餐浓茶咖啡影响铁吸收');
+    safety.push('鸡蛋、肉类务必彻底加热熟透；生熟砧板分开；出现过敏反应（皮疹、嘴肿、呼吸困难）立即停止并就医');
+    safety.push('减脂不靠极端节食：保证蛋白质和蔬菜，若头晕乏力请恢复正常饮食；有慢病/孕期饮食请遵医嘱');
+
+    const plan = {
+      module: 'meals', icon: 'meal', color: '#C09358',
+      title, conclusion: title, cardConclusion: title,
+      cardReason: reasons[0] || '',
+      reasons, tasks,
+      keyPrompts: ['少油是多少？约 1 平勺（5g）或喷油 2 下', '没有某样食材怎么换？同类替换：西红柿↔番茄，鸡胸肉↔瘦肉/豆腐', '怎么判断熟透？鸡蛋凝固、肉类中心无血色'],
+      examples: [`${dishName}：${steps.join(' → ')}`],
+      safetyTips: safety,
+      alternatives: [
+        { title: '更快的汤版（8 分钟）', desc: '改成汤菜一锅出，少洗一个锅。', tips: [{ title: dishName.includes('番茄') || ingredientsList.includes('西红柿') ? '番茄蛋汤 + 主食' : '一锅煮', durationOrAmount: '8 分钟', keyPoint: '水开下食材煮熟，少油少盐' }] },
+        { title: lactose ? '无乳糖高蛋白版' : '加一份蔬菜版', desc: lactose ? '蛋白质再加一个水煮蛋或豆腐，饮品换无乳糖豆浆/燕麦奶。' : '多一份白灼青菜，增加饱腹感。', tips: [{ title: lactose ? '无乳糖替换' : '加蔬菜', durationOrAmount: '2 分钟', keyPoint: lactose ? '避开牛奶/奶油，选无糖豆浆/燕麦奶' : '白灼青菜淋少许酱油' }] },
+      ],
+      details: [
+        { heading: '🛒 食材清单', items: ingredientsList.map(i => `${i} · ${people > 1 ? people + ' 人份' : '1 人份'}`).concat(lactose ? ['饮品平替：无糖豆浆 / 燕麦奶 / 无乳糖牛奶'] : []) },
+        { heading: '🍳 做法步骤（' + minutes + ' 分钟）', items: steps.map((st, i) => `${i + 1}. ${st}`) },
+        { heading: '📊 热量与蛋白质估算', items: [`一餐约 ${kcal + sideKcal} 千卡（菜约 ${kcal} 千卡 + 主食约 110 千卡）`, `蛋白质约 ${protein}g，${goal === 'muscle' ? '增肌期可加一个鸡蛋/一杯无糖豆浆' : goal === 'fatLoss' ? '减脂期保证蛋白质摄入，主食半碗' : '按饱腹感调整主食'}`, '估算为常见家常做法，油量和份量不同会略有差异'] },
+        { heading: '🥛 过敏原与平替', items: (swapLines.length ? swapLines : ['本方案未涉及已标记的过敏原；开火前核对配料表']).concat(['出现皮疹、嘴唇/喉咙肿胀或呼吸困难，立即停食并就医']) },
+      ],
+      metrics: { items: [{ label: '时长', value: `${minutes} 分钟` }, { label: '热量', value: `约 ${kcal + sideKcal} 千卡` }, { label: '蛋白质', value: `约 ${protein}g` }, { label: '乳制品', value: lactose ? '已排除 · 有平替' : '按需' }], dailyTarget: tasks.length, unit: '项任务', track: 'tasks' },
+      visualization: { type: 'tasks', title: '做饭步骤打卡与近 7 天三餐记录', note: '勾选步骤、记录三餐，首页同步' },
+      recordFields: { placeholder: `如：做了${dishName}，约 ${kcal + sideKcal} 千卡，${lactose ? '未吃乳制品，' : ''}体感…` },
+      userGoal: pr.raw || title,
+      parsed: pr,
+    };
+    return plan;
+  }
+
+  function _shiftHHMM(hhmm, deltaMin) {
+    const [h, m] = String(hhmm || '23:00').split(':').map(Number);
+    let total = ((h || 0) * 60 + (m || 0) + deltaMin) % 1440;
+    if (total < 0) total += 1440;
+    return String(Math.floor(total / 60)).padStart(2, '0') + ':' + String(total % 60).padStart(2, '0');
+  }
+  function buildEngineSleepPlan(parsed, ctx, state, opts) {
+    const cx = ctx || ContextResolver(state || {});
+    const pr = parsed || {};
+    const base = buildSleepPlan(state.sleep || {}, state);
+    const hours = pr.hours != null ? pr.hours : cx.sleepHours;
+    const lowSleep = !!(pr.lowSleep || (hours != null && hours < 6) || cx.sleepLow);
+    const caffeine = !!pr.caffeine;
+    const overwork = !!pr.overwork;
+    const insomnia = !!pr.insomnia;
+    const tired = !!pr.tired;
+    const reasons = [];
+    let advance = 0;
+    if (lowSleep) advance = (hours != null && hours <= 5) ? 60 : 45;
+    else if (cx.sleepLow) advance = base.advancedMinutes || 45;
+    else if (caffeine || overwork) advance = 20;
+    if (cx.periodEarly || cx.periodSevere) {
+      const pAdv = cx.pain >= 6 ? 45 : 30;
+      if (pAdv > advance) advance = pAdv;
+      reasons.push(`生理期第 ${cx.cycleDay || 1} 天${cx.pain >= 6 ? ' · 痛经 ' + cx.pain + '/10' : ''} → 今晚提前 ${pAdv} 分钟上床，注意腰腹保暖与热敷`);
+    }
+    let bedTime = base.bedTime;
+    if (advance && !(cx.sleepLow && base.advancedMinutes)) bedTime = _shiftHHMM(base.bedTime, -advance);
+    else if (advance && base.advancedMinutes < advance) bedTime = _shiftHHMM(base.bedTime, -(advance - base.advancedMinutes));
+    const blockStart = _shiftHHMM(bedTime, -30);
+    const hText = hours != null ? hours + ' 小时' : '不足 6 小时';
+
+    const title = lowSleep
+      ? `睡眠修复：昨晚 ${hText} → 午休 20 分钟 + 今晚 ${bedTime} 上床（提前 ${advance || 45} 分钟）`
+      : caffeine ? `咖啡因影响入睡：下午 2 点后停咖啡因 + 睡前物理降温 + 4-7-8 呼吸（今晚 ${bedTime} 上床）`
+      : overwork ? `加班后大脑停不下来：Brain dump + 物理降温 + 4-7-8 呼吸（今晚 ${bedTime} 上床）`
+      : `今晚 ${bedTime} 上床：30 分钟降刺激流程 + 4-7-8 呼吸`;
+    if (lowSleep) { reasons.push(`昨晚睡了 ${hText}（<6h）→ 中午补觉 20 分钟，今晚提前 ${advance || 45} 分钟到 ${bedTime} 上床`); }
+    if (caffeine) reasons.push('咖啡因半衰期约 5 小时：下午 2 点后不再喝咖啡/浓茶/奶茶，睡前用温水淋浴/泡脚做物理降温');
+    if (overwork) reasons.push('加班/思绪停不下来 → 睡前写 Brain dump 把待办清空，再做降温与 4-7-8 呼吸');
+    if (tired && !lowSleep) reasons.push('今天很困 → 优先保证今晚入睡时间和午间短暂闭目');
+    if (insomnia) reasons.push('躺下 20 分钟睡不着就离床，做点无聊的事有困意再回床');
+    reasons.push(`今晚建议 ${bedTime} 上床（比原计划提前 ${advance || 0} 分钟），睡前 30 分钟从 ${blockStart} 开始降刺激`);
+    reasons.splice(4);
+
+    const tasks = [];
+    if (lowSleep) {
+      tasks.push({ title: '中午补觉 20 分钟', desc: '13:00 前找安静处闭眼小睡，定 20 分钟闹钟，不超过 30 分钟；下午 3 点后不再补睡', amountOrDuration: '20 分钟', tips: '只进浅睡，醒来更清醒；别睡超过 30 分钟', alternatives: ['没条件躺下：闭目养神 15 分钟 + 深呼吸'] });
+    } else {
+      tasks.push({ title: '固定起床时间并见光', desc: '按固定时间起床，拉开窗帘或出门晒 5~10 分钟太阳，帮助生物钟稳定', amountOrDuration: '5~10 分钟', tips: '周末也别相差超过 1 小时', alternatives: ['阳台站一会儿也行'] });
+    }
+    if (caffeine) {
+      tasks.push({ title: '下午 2 点后停咖啡因', desc: '咖啡、浓茶、奶茶、能量饮料都算；今天下午和晚上只喝温水，睡前 2 小时少喝水', amountOrDuration: '今天下午起', tips: '咖啡因半衰期约 5 小时，下午喝会推迟入睡', alternatives: ['想喝点味道：温的无咖啡因花草茶'] });
+    } else {
+      tasks.push({ title: '咖啡因截止时间：14:00', desc: '下午 2 点后不喝咖啡、浓茶和奶茶；今天总咖啡因尽量不超过 2 杯', amountOrDuration: '今天下午起', tips: '奶茶和能量饮料也含咖啡因', alternatives: ['改喝温水或淡花草茶'] });
+    }
+    tasks.push({ title: '睡前物理降温', desc: '睡前 1 小时洗温水澡或泡脚 10 分钟（40℃左右），泡完擦干；卧室通风，温度调到 18~20℃', amountOrDuration: '10 分钟', tips: '体温下降会自然产生困意；别用太烫的水', alternatives: ['没时间泡脚：温水冲脚 3 分钟 + 开窗通风'] });
+    if (overwork) {
+      tasks.push({ title: 'Brain dump：清空大脑', desc: '拿纸或备忘录写下明天要做的 3 件事和所有惦记的事，写完合上本子，告诉自己“明天再处理”', amountOrDuration: '15 分钟', tips: '只写不解决，写出来大脑就不用一直记着', alternatives: ['只写最重要的 3 条，每条一句话'] });
+    } else {
+      tasks.push({ title: '写下明天 3 件事', desc: '把明天要做的 3 件事写在纸上，清空脑内待办，减少躺下后反刍', amountOrDuration: '5 分钟', tips: '只列 3 条，不展开计划', alternatives: ['口述给手机备忘录'] });
+    }
+    tasks.push({ title: '4-7-8 呼吸放松', desc: '鼻吸 4 秒 → 屏息 7 秒 → 用嘴缓慢呼气 8 秒，做 4~6 轮；心跳慢下来后关灯', amountOrDuration: '5 分钟', tips: '呼气比吸气长；头晕就恢复自然呼吸', alternatives: ['吸气 4 秒、呼气 6 秒，做 10 轮'] });
+    tasks.push({ title: `今晚 ${bedTime} 上床`, desc: `从 ${blockStart} 开始降刺激：调暗灯光、手机放远充电，到 ${bedTime} 就上床；睡不着也先躺下闭眼`, amountOrDuration: `${bedTime} 上床`, tips: `目标起床 ${base.wakeTime || '07:15'}；手机别放枕边`, alternatives: [`提前到 ${_shiftHHMM(bedTime, -15)} 上床`] });
+
+    const safety = [];
+    if (lowSleep) safety.push('昨晚不足 6 小时：今晚别用酒精助眠，也别靠大量咖啡因硬撑；午休不超过 30 分钟');
+    if (caffeine) safety.push('咖啡因下午 2 点后停用；心慌、手抖、失眠时别再喝咖啡/浓茶/能量饮料');
+    if (overwork) safety.push('加班后先 Brain dump + 降温 + 呼吸，不要用刷手机“放松”，蓝光会让大脑更兴奋');
+    if (insomnia) safety.push('躺下 20 分钟仍清醒就起身到昏暗处做无聊的事，有困意再回床；不要反复看时间');
+    safety.push('不要自行长期服用褪黑素/安眠药；长期失眠、打鼾憋醒、白天严重嗜睡或情绪持续低落，请到睡眠科/心理科就诊');
+
+    const plan = {
+      module: 'sleep', icon: 'sleep', color: '#7E6FA8',
+      title, conclusion: title, cardConclusion: title,
+      cardReason: reasons[0] || '',
+      reasons, tasks,
+      keyPrompts: ['下午 2 点后我还能喝什么？→ 温水、无咖啡因花草茶', '泡脚/淋浴水温多少？→ 约 40℃，10 分钟，泡完擦干', '4-7-8 呼吸怎么做？→ 吸 4 秒、屏 7 秒、呼 8 秒，4~6 轮'],
+      examples: [lowSleep ? `昨晚只睡 ${hText}：今天午休 20 分钟 + 今晚 ${bedTime} 上床` : `今晚 ${blockStart} 开始降刺激，${bedTime} 上床`],
+      safetyTips: safety,
+      alternatives: [
+        { title: '没条件午休版', desc: '中午闭目养神 15 分钟，晚上提前 45 分钟上床。', tips: [{ title: '闭目养神', durationOrAmount: '15 分钟', keyPoint: '找安静处闭眼深呼吸，不刷手机' }] },
+        { title: '睡前 15 分钟极简版', desc: '时间很晚时只做降温 + 4-7-8 呼吸，直接上床。', tips: [{ title: '温水冲脚 3 分钟', durationOrAmount: '3 分钟', keyPoint: '擦干保暖' }, { title: '4-7-8 呼吸 4 轮', durationOrAmount: '3 分钟', keyPoint: '吸 4 屏 7 呼 8' }] },
+      ],
+      details: [
+        { heading: '🌙 今晚安排', items: [`${blockStart} 开始降刺激 → ${bedTime} 上床 → ${base.wakeTime || '07:15'} 起床`, lowSleep ? `午休：13:00 前 20 分钟（不超过 30 分钟，下午 3 点后不睡）` : '白天：固定起床时间 + 见光', caffeine ? '咖啡因：下午 2 点后停止' : '咖啡因：尽量 14:00 前', overwork ? '大脑清空：睡前 Brain dump 写 3 件明天的事' : '睡前写下明天 3 件事'] },
+        { heading: '🫁 4-7-8 呼吸步骤', items: ['舌尖轻抵上颚，用鼻子吸气 4 秒', '屏住呼吸 7 秒', '嘴巴缓慢呼气 8 秒', '重复 4~6 轮；头晕就恢复自然呼吸'] },
+        { heading: '☕ 咖啡因与降温要点', items: ['咖啡因半衰期约 5 小时，下午 2 点后别喝咖啡、浓茶、奶茶、能量饮料', '睡前 1 小时温水淋浴/泡脚 10 分钟，卧室保持 18~20℃ 微凉', '下午和晚上只喝温水，睡前 2 小时少喝水'] },
+      ],
+      metrics: { items: [{ label: '昨晚睡眠', value: hours != null ? `${hours} 小时` : '未记录' }, { label: '今晚入睡', value: bedTime }, { label: '午休', value: lowSleep ? '20 分钟' : '按需 ≤30 分钟' }, { label: '方法', value: overwork ? 'Brain dump + 降温 + 呼吸' : caffeine ? '物理降温 + 4-7-8' : '规律作息 + 呼吸' }], dailyTarget: tasks.length, unit: '项', track: 'tasks' },
+      visualization: { type: 'tasks', title: '今晚睡前步骤与近 7 天睡眠时长', note: '勾选完成，7 天睡眠图表自动更新' },
+      recordFields: { placeholder: `如：今晚 ${bedTime} 上床，泡脚 10 分钟，做了 5 轮 4-7-8 呼吸…` },
+      userGoal: pr.raw || title,
+      parsed: pr,
+    };
+    return plan;
+  }
+
+  function buildEnginePeriodPlan(parsed, ctx, state, opts) {
+    const cx = ctx || ContextResolver(state || {});
+    const pr = parsed || {};
+    const day = pr.day != null ? pr.day : (cx.cycleDay != null ? cx.cycleDay : null);
+    const pain = pr.pain != null ? pr.pain : (cx.pain || 0);
+    const phase = day != null ? phaseOf(day) : { key: 'unknown', label: '未记录周期', hint: '记录上次经期开始日可得到阶段建议' };
+    const early = day != null && day <= 2;
+    const severe = early || pain >= 6 || pr.severe;
+    const reasons = [];
+    const dayText = day != null ? `周期第 ${day} 天（${phase.label}）` : '未记录周期起点';
+    let title, tasks, safety, alts, metrics, keyPrompts, examples;
+
+    if (severe) {
+      title = `经期第 1~2 天 · 痛经 ${pain}/10：垫上舒缓（RPE≤4、无跳跃）+ 温热补铁 + 今晚提前睡`;
+      if (early) reasons.push(`周期第 ${day} 天（经期第 1~2 天）→ 健身改为垫上舒缓、RPE≤4、无跳跃/倒立/腹部挤压`);
+      if (pain >= 6) reasons.push(`痛经评分 ${pain}/10（≥6）→ 优先热敷、休息与就医边界，不安排高强度`);
+      reasons.push('饮食选温热补铁（牛肉/鸭血/菠菜）+ 维C水果；避免同餐浓茶咖啡影响铁吸收');
+      reasons.push('今晚提前 30 分钟上床，给情绪和身体留恢复时间');
+      tasks = [
+        { title: '热敷小腹 15 分钟', desc: '热水袋/暖宝宝隔一层衣服敷下腹或腰骶部，温度约 40~45℃，避免低温烫伤', amountOrDuration: '15 分钟', tips: '敷的时候靠着休息、慢呼吸；皮肤感觉发烫就拿开', alternatives: ['没有热水袋：喝温水 + 暖宝宝隔着衣服贴'] },
+        { title: '垫上舒缓 10 分钟（RPE≤4）', desc: '猫牛式 8 次 → 婴儿式 45 秒 → 腹式呼吸（吸 4 秒呼 6 秒）2 分钟；全程无跳跃、不倒立、不挤压腹部', amountOrDuration: '10 分钟', tips: '动作放慢，不憋气；疼痛加重就停下来只做呼吸', alternatives: ['只做腹式呼吸 3 分钟 + 仰卧抱膝轻柔摇摆'] },
+        { title: '温热补铁餐', desc: '瘦牛肉 80~100g 或鸭血/猪肝适量 + 菠菜/西兰花 + 维C水果（橙子/猕猴桃）；温热熟食，少生冷', amountOrDuration: '一餐', tips: '浓茶和咖啡与补铁餐间隔 1~2 小时以上；经期不喝酒', alternatives: ['素食：豆腐 + 深绿叶菜 + 维C水果（补铁效率较低，可咨询医生是否补铁剂）'] },
+        { title: '情绪与休息安排', desc: `今晚比平时提前 30 分钟上床（约 ${_shiftHHMM(buildSleepPlan(state.sleep || {}, state).bedTime, -30)}）；减少高强度工作和长时间站立`, amountOrDuration: '30 分钟提前量', tips: '允许自己慢一点；热敷或热水淋浴也能缓解紧张', alternatives: ['中午闭目养神 15 分钟'] },
+        { title: '记录疼痛与经量', desc: '在下方记录今日疼痛评分（0~10）和经量变化；若≥7 分或持续加重，记下用药与时间', amountOrDuration: '1 分钟', tips: '就医时能提供有用信息', alternatives: ['只记一个疼痛评分'] },
+      ];
+      safety = [
+        '经期第 1~2 天或痛经≥6 分：禁止跳跃、HIIT、大重量负重和倒立；本方案运动强度上限 RPE≤4',
+        '热敷水温/温度约 40~45℃，隔衣使用；感觉皮肤刺痛或起泡立即停止（避免低温烫伤）',
+        '止痛药（如布洛芬）按说明书或医嘱使用，胃溃疡、哮喘、孕期或正在服抗凝药者先咨询医生；不要空腹吃',
+        '疼痛评分≥7、持续加重、止痛药无效、经量异常暴增或伴晕厥/发热，请及时就医妇科',
+      ];
+      alts = [
+        { title: '痛经很重只做 2 件事', desc: '今天只热敷 + 早点睡，其他都放掉。', tips: [{ title: '热敷 + 温水', durationOrAmount: '20 分钟', keyPoint: '热水袋隔衣敷小腹，喝温水' }] },
+        { title: '轻量活动版（第 3 天后）', desc: '疼痛缓解后再加 10 分钟轻柔散步。', tips: [{ title: '室内慢走', durationOrAmount: '10 分钟', keyPoint: '能正常说话的速度，不追步数' }] },
+      ];
+      metrics = { items: [{ label: '周期', value: day != null ? `第 ${day} 天` : '经期' }, { label: '疼痛评分', value: `${pain}/10` }, { label: '运动强度', value: 'RPE≤4 · 无跳跃' }, { label: '饮食', value: '温热补铁' }, { label: '入睡', value: '提前 30 分钟' }], dailyTarget: 5, unit: '项任务', track: 'tasks' };
+      keyPrompts = ['热敷多久？→ 15 分钟，隔衣 40~45℃', '今天能动吗？→ 只做垫上舒缓，RPE≤4，无跳跃', '补铁餐避开什么？→ 同餐浓茶、咖啡、酒精', '什么时候就医？→ 疼痛≥7 分/持续加重/止痛药无效/经量暴增'];
+      examples = ['早餐：小米粥 + 蒸蛋；午餐：番茄牛肉汤面 + 菠菜；下午：热敷 15 分钟 + 猫牛式/婴儿式 10 分钟；晚上提前 30 分钟睡'];
+    } else {
+      if (day != null && day <= 5) {
+        title = `经期第 ${day} 天（${phase.label}）：温和活动 + 温热补铁 + 规律作息`;
+        reasons.push(`周期第 ${day} 天（经期）→ 疼痛评分 ${pain}/10 未达高强度，安排温和散步/拉伸 + 温热饮食`);
+        tasks = [
+          { title: '温和活动 10~15 分钟', desc: '室内散步或垫上拉伸（猫牛式、婴儿式），以能正常说话为度，不跳跃、不憋气', amountOrDuration: '10~15 分钟', tips: '量多或不适就改成只拉伸/热敷', alternatives: ['只做 5 分钟腹式呼吸'] },
+          { title: '温热补铁饮食', desc: '瘦牛肉/鸭血/菠菜 + 维C水果；少生冷、少酒精，浓茶咖啡与正餐错开', amountOrDuration: '一餐', tips: '温热好消化为主', alternatives: ['红枣小米粥 + 蒸蛋（铁较少，注意日常蛋白）'] },
+          { title: '热敷与保暖', desc: '下腹或腰骶部隔衣热敷 10~15 分钟，注意腰腹和脚踝保暖', amountOrDuration: '10~15 分钟', tips: '40~45℃，避免烫伤', alternatives: ['温水泡脚 10 分钟'] },
+          { title: '按时休息', desc: '今晚按计划时间早一点睡，不熬夜；记录疼痛评分与经量', amountOrDuration: '1 分钟记录', tips: '疼痛≥6 分按痛经方案处理', alternatives: ['只记一句体感'] },
+        ];
+        safety = ['经期避免跳跃、HIIT、倒立和大重量负重；以 RPE≤4 的舒缓活动为主', '热敷温度约 40~45℃，隔衣使用避免烫伤；不盆浴不游泳', '疼痛≥6 分、止痛药无效、经量暴增或头晕乏力请及时就医；止痛药按说明书或医嘱使用'];
+        alts = [{ title: '更轻 5 分钟版', desc: '只做腹式呼吸 + 猫牛式。', tips: [{ title: '呼吸 + 猫牛式', durationOrAmount: '5 分钟', keyPoint: '缓慢不憋气' }] }, { title: '休息优先版', desc: '难受就只热敷和早睡。', tips: [{ title: '热敷 + 早睡', durationOrAmount: '15 分钟', keyPoint: '隔衣热敷下腹' }] }];
+      } else if (phase.key === 'follicular') {
+        title = `卵泡期（第 ${day != null ? day : '?'} 天）：精力回升，可逐步加量训练 + 补铁蛋白`;
+        reasons.push(`周期第 ${day != null ? day : '?'} 天 · 卵泡期 → 精力回升，适合规律训练与补铁蛋白`);
+        tasks = [
+          { title: '中等强度训练 20~30 分钟', desc: '快走、慢跑、力量训练任选，RPE 5~6；循序渐进加量', amountOrDuration: '20~30 分钟', tips: '先热身 5 分钟，别一上来就高强度', alternatives: ['15 分钟全身激活'] },
+          { title: '蛋白质与铁补充', desc: '一掌心蛋白（鱼/蛋/瘦肉/豆制品）+ 深绿叶菜 + 维C水果', amountOrDuration: '每餐', tips: '经期后注意补铁恢复', alternatives: ['加一份豆腐或鸡蛋'] },
+          { title: '规律睡眠', desc: '固定上床和起床时间，今晚按时睡，保证 7~8 小时', amountOrDuration: '今晚', tips: '睡眠不足时降为舒缓活动', alternatives: ['提前 20 分钟上床'] },
+        ];
+        safety = ['虽状态回升，但经期刚结束先从 80% 强度开始，出现头晕或腹痛立即停止', '如经量多或贫血史，补铁请遵医嘱，不要自行大量补铁剂'];
+        alts = [{ title: '轻量起步版', desc: '先 15 分钟快走 + 拉伸。', tips: [{ title: '快走 15 分钟', durationOrAmount: '15 分钟', keyPoint: 'RPE 5，能说话' }] }, { title: '居家力量版', desc: '无器械深蹲/臀桥/平板各 2 组。', tips: [{ title: '3 个动作', durationOrAmount: '15 分钟', keyPoint: '各 2 组，组间休息 45 秒' }] }];
+      } else if (phase.key === 'ovulation') {
+        title = `排卵期（第 ${day != null ? day : '?'} 天）：状态较好，可安排中高强度但注意关节稳定`;
+        reasons.push(`周期第 ${day != null ? day : '?'} 天 · 排卵期 → 状态较好，可中高强度，注意热身与补水`);
+        tasks = [
+          { title: '中高强度训练 25~30 分钟', desc: '力量训练或有氧间歇，RPE 6~7；充分热身保护膝踝', amountOrDuration: '25~30 分钟', tips: '动作质量优先，出现疼痛降阶', alternatives: ['20 分钟快走/瑜伽'] },
+          { title: '补水与蛋白', desc: '训练前后分次喝水；每餐一掌心蛋白 + 蔬菜', amountOrDuration: '全天', tips: '出汗多可补电解质', alternatives: ['训练后喝一杯无糖豆浆/牛奶（乳糖不耐换无乳糖）'] },
+          { title: '记录体感与周期', desc: '记录今天精力、体温或分泌物变化，帮助了解自己的周期', amountOrDuration: '1 分钟', tips: '不用于诊断，只是自我观察', alternatives: ['只记精力 1~5 分'] },
+        ];
+        safety = ['排卵期可有单侧轻微下腹坠胀，若突然剧烈腹痛请及时就医', '训练注意关节稳定和补水，别在疲劳时硬上强度'];
+        alts = [{ title: '轻量版', desc: '改成 20 分钟瑜伽/快走。', tips: [{ title: '瑜伽 20 分钟', durationOrAmount: '20 分钟', keyPoint: '配合呼吸，不硬压' }] }, { title: '力量版', desc: '无器械下肢 + 核心 3 组。', tips: [{ title: '深蹲/臀桥/死虫', durationOrAmount: '各 3 组', keyPoint: '动作标准优先' }] }];
+      } else {
+        title = `黄体后期（第 ${day != null ? day : '?'} 天）：易水肿烦躁，减盐补镁 + 温和运动 + 早睡`;
+        reasons.push(`周期第 ${day != null ? day : '?'} 天 · 黄体期 → 易水肿/烦躁，减盐补镁、温和运动、提前休息`);
+        tasks = [
+          { title: '温和运动 15~20 分钟', desc: '快走、瑜伽或拉伸，RPE 4~5；不强行上高强度', amountOrDuration: '15~20 分钟', tips: '能正常说话的速度即可', alternatives: ['10 分钟拉伸'] },
+          { title: '减盐 + 补镁', desc: '少外卖重口味和腌制食品；吃深绿叶菜、坚果一小把、香蕉/燕麦', amountOrDuration: '全天', tips: '少盐能减轻水肿和乳房胀痛', alternatives: ['无糖酸奶/豆浆 + 香蕉'] },
+          { title: '减少咖啡因、提前睡', desc: '下午 2 点后不喝咖啡浓茶；今晚提前 20~30 分钟上床', amountOrDuration: '今晚', tips: '睡前 30 分钟放下手机', alternatives: ['睡前泡脚 10 分钟'] },
+        ];
+        safety = ['黄体期情绪波动和乳房胀痛较常见，持续加重或影响生活请咨询医生', '若月经推迟且伴随明显腹痛、异常出血，请及时就医'];
+        alts = [{ title: '轻松版', desc: '只做 10 分钟拉伸 + 早睡。', tips: [{ title: '拉伸 10 分钟', durationOrAmount: '10 分钟', keyPoint: '肩颈、腰背、腿后侧' }] }, { title: '舒缓饮食版', desc: '清淡少盐，晚餐减少汤水。', tips: [{ title: '晚餐减盐', durationOrAmount: '一餐', keyPoint: '少酱料和腌制品' }] }];
+      }
+      metrics = { items: [{ label: '周期', value: day != null ? `第 ${day} 天` : '未记录' }, { label: '阶段', value: phase.label }, { label: '疼痛评分', value: `${pain}/10` }, { label: '运动强度', value: severe ? 'RPE≤4' : '按阶段调整' }], dailyTarget: tasks.length, unit: '项任务', track: 'tasks' };
+      keyPrompts = ['今天适合什么强度？→ 按周期阶段和疼痛评分调整，疼就停', '补铁怎么吃？→ 红肉/鸭血/菠菜 + 维C水果，错开浓茶咖啡', '什么时候就医？→ 疼痛≥7、经量暴增、头晕晕厥'];
+      examples = ['经期：热敷 15 分钟 + 猫牛式 6 分钟 + 牛肉菠菜汤面；黄体期：快走 15 分钟 + 少盐晚餐 + 提前 20 分钟睡'];
+    }
+
+    if (pr.feedback && pr.feedback.raw) reasons.unshift(`已按你的微调「${pr.feedback.raw}」重算：${(pr.feedback.summary || []).join('、') || '调整护理方案'}`);
+    reasons.splice(4);
+    const details = [
+      { heading: '🌸 周期与症状', items: [`${dayText}`, `疼痛评分：${pain}/10`, severe ? '判定：经期第 1~2 天或痛经≥6 → 启动经期舒缓硬规则' : '判定：按当前阶段安排'] },
+      { heading: '🧭 今日任务与做法', items: tasks.map(t => `${t.title}（${t.amountOrDuration}）：${t.desc}`) },
+      { heading: '⚠️ 安全与就医边界', items: safety.concat(['本模块仅作日常护理参考，不替代医生诊断与处方']) },
+    ];
+    const plan = {
+      module: 'period', icon: 'heart', color: '#B4657A',
+      title, conclusion: title, cardConclusion: title,
+      cardReason: reasons[0] || '',
+      reasons, tasks, keyPrompts, examples, safetyTips: safety, alternatives: alts,
+      details, metrics,
+      visualization: { type: 'tasks', title: '今日护理打卡与周期记录', note: '勾选任务、记录疼痛评分，周期地图与首页同步' },
+      recordFields: { placeholder: `如：周期第 ${day != null ? day : '?'} 天，疼痛 ${pain}/10，热敷 15 分钟，${severe ? '只做垫上舒缓' : '完成温和活动'}…` },
+      userGoal: pr.raw || title,
+      parsed: pr,
+    };
+    return plan;
+  }
+
+  function PlanGenerator(module, parsed, ctx, state, opts) {
+    const o = opts || {};
+    if (module === 'lesson' || module === 'prepare_lesson') return buildEngineLessonPlan(parsed, ctx, state, o);
+    if (module === 'fitness') return buildEngineFitnessPlan(parsed, ctx, state, o);
+    if (module === 'meals') return buildEngineMealsPlan(parsed, ctx, state, o);
+    if (module === 'sleep') return buildEngineSleepPlan(parsed, ctx, state, o);
+    if (module === 'period') return buildEnginePeriodPlan(parsed, ctx, state, o);
+    if (module === 'custom') {
+      if (o.occupationId && o.moduleId) {
+        let inputs = o.inputs || {};
+        if (o.moduleId === 'prepare_lesson' && parsed && parsed.lessonInputs) inputs = parsed.lessonInputs;
+        const res = generateOccupationModulePlan(o.occupationId, o.moduleId, inputs);
+        if (res && res.plan) return res.plan;
+      }
+      return buildCustomModulePlan({
+        name: o.name || '我的模块', category: o.category || 'auto',
+        extra: o.extra !== undefined ? o.extra : '',
+        userGoal: o.userGoal || (parsed && parsed.raw) || o.name || '我的模块',
+        prompts: o.prompts,
+      });
+    }
+    return null;
+  }
+
+  function generateLocal(module, demandText, opts, state) {
+    const st = state || {};
+    const o = opts || {};
+    const ctx = o.ctx || ContextResolver(st);
+    const parsed = o.parsed || IntentParser(module, demandText || '', o.fields || {}, st, ctx);
+    const rawPlan = PlanGenerator(module, parsed, ctx, st, o);
+    if (!rawPlan) return null;
+    const fallback = o.fallback || rawPlan;
+    const plan = normalizeEnginePlan(rawPlan, module, parsed, ctx, fallback);
+    return { ctx, parsed, plan };
+  }
+
+  /* ---------- 6. DeepSeek：严格 JSON（8 秒超时；失败由调用方回退本地） ---------- */
+  function _rulePromptFor(module, parsed) {
+    const pr = parsed || {};
+    const base = '硬性要求：tasks 3~6 条，每条含 title/desc/amountOrDuration/tips/alternatives，必须是具体可执行的动作/步骤/组次/话术，不能复读用户原话，不能空壳或通用废话；reasons 2~4 条必须引用具体参数与上下文；keyPrompts 2~4 条；examples 1~3 条；safetyTips 至少 1 条具体禁忌与边界；alternatives 2 个同受众不同版本；metrics.items 2~5 项；recordFields.placeholder 具体；禁止出现「通用学科」「通用年级」「本节课课题」「易混点与实际应用」等占位词；禁止「注意坚持/多运动/均衡饮食/早点睡」这类空话。';
+    if (module === 'lesson') {
+      const grade = String(pr.grade || '');
+      if (/幼儿园|学前|小班|中班|大班/.test(grade)) return base + '【学段硬约束·幼儿园】必须游戏化、实物化、故事化（积木/水果/手指/图片/小篮子）；严禁 45 分钟、自学教材、书面刷题、大量抽象算式训练、讲练结合先讲核心；总时长 15~20 分钟且不超过 25 分钟；tasks 恰好 4~5 个短环节，每个 3~5 分钟（含律动/互动/手指谣），作业为亲子小游戏；conclusion 含「幼儿园中班·课题（15 分钟游戏化）」。';
+      if (/小学低年级|[一二]年级/.test(grade)) return base + '【学段硬约束·小学低年级】具体情境 + 动手操作 + 口头表达，少书面；总时长 25~30 分钟；tasks 4 个环节；不得出现 45 分钟或幼儿园内容。';
+      if (/小学|初中|初[一二三]|[七八九]年级/.test(grade)) return base + '【学段约束】小学高年级/初中：40~45 分钟，可按导入—新授—互动—练习—小结并分层作业；输出必须含目标、重难点、流程每环节名称+时长+教具/活动/例题/提问话术、板书/PPT要点、课堂练习与分层作业、常见误区、用嗓/课堂管理注意。';
+      return base + '【学段约束】高中/大学成人：45 分钟，以案例、讨论、项目实践为主，减少单向灌输。';
+    }
+    if (module === 'fitness') {
+      let extra = '健身规则：说明局部减脂不存在（瘦肚子=全身减脂+核心塑形）；给动作组次/要点/替代动作/禁忌；新手无器械低冲击；腰颈膝痛/疲劳/经期自动降强度。';
+      if (pr.gentle) extra += '【当前为舒缓模式】tasks 只能是垫上舒缓/拉伸/呼吸，RPE≤4，无跳跃（不得出现开合跳、波比、高抬腿、登山跑、HIIT、冲刺），conclusion 必须标注「舒缓」或「恢复」。';
+      if (pr.aimedBelly) extra += '方案必须明确写出「局部减脂不存在」并解释靠全身热量缺口+核心+有氧。';
+      return base + extra;
+    }
+    if (module === 'meals') {
+      let extra = '饮食规则：按目标给热量蛋白范围；现有食材优先不要求先买菜；10 分钟快手；给食材、步骤、热量蛋白、过敏原提示。';
+      if (pr.lactose || (pr.allergies || []).some(a => /乳糖/.test(String(a)))) extra += '【乳糖不耐硬约束】所有菜谱/步骤/推荐不得出现喝牛奶、酸奶、奶酪、黄油、奶油、芝士；必须给出平替（无乳糖牛奶/无糖豆浆/燕麦奶）与避开清单；不能推荐牛奶燕麦等乳制品菜。';
+      if ((pr.allergies || []).length) extra += ' 必须排除过敏原：' + pr.allergies.join('、') + '，并给平替。';
+      return base + extra;
+    }
+    if (module === 'sleep') {
+      let extra = '睡眠规则：禁止只说“早点睡”；<6h 必须午休 20 分钟 + 今晚提前上床；咖啡因影响必须物理降温（温水淋浴/泡脚）+4-7-8 呼吸；加班大脑兴奋必须 Brain dump + 降温 + 4-7-8 呼吸。';
+      return base + extra;
+    }
+    if (module === 'period') {
+      let extra = '生理期规则：按阶段给舒缓动作/温热补铁饮食/情绪休息提示/就医边界；若第1~2天或痛经≥6，运动必须 RPE≤4、垫上舒缓、无跳跃/倒立/大重量，并在 safetyTips 显式展示，写明就医条件和止痛药遵医嘱。';
+      return base + extra;
+    }
+    if (pr.domain === 'lawyer') return base + '法律规则：只给检索式、官方数据库入口、笔记模板、核验提示；严禁伪造法条编号/条文/判例结论；必须提示不替代正式法律意见、以官方现行文本为准、注意保密。';
+    if (pr.domain === 'researcher' || pr.domain === 'student') return base + '学生/科研规则：只给检索式、知网/Google Scholar/arXiv/PubMed 入口、阅读与笔记计划/提纲；严禁编造具体论文题目、作者、DOI、影响因子或法条；提示以原文与官方来源为准。';
+    if (pr.domain === 'teacher') return base + '老师规则：给出具体教学/课堂管理步骤与话术，结合学段与场景。';
+    return base + '自适应用户的具体对象/场景/约束，给出具体步骤、示例、禁忌与记录方式；宠物必须区分物种（仓鼠/猫/狗等），禁止错用食物或照护方法。';
+  }
+
+  async function generateWithAI(arg) {
+    const { module, demandText, parsed, ctx, localPlan, aiConfig, timeoutMs } = arg || {};
+    const cfg = aiConfig || {};
+    if (!cfg.apiKey) return { ok: false, error: 'no-key' };
+    if (typeof fetch !== 'function') return { ok: false, error: 'no-fetch' };
+    const endpoint = String(cfg.baseUrl || 'https://api.deepseek.com/v1').replace(/\/+$/, '') + '/chat/completions';
+    const controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    const timer = setTimeout(() => { try { if (controller) controller.abort(); } catch (_) {} }, timeoutMs || 8000);
+    let ctxSummary = null;
+    if (ctx) {
+      ctxSummary = {
+        occupation: ctx.occupationName, hour: ctx.hour, sleepHours: ctx.sleepHours, sleepLow: ctx.sleepLow, sleepy: ctx.sleepy,
+        allergies: ctx.allergies, lactose: ctx.lactose,
+        weather: { temp: ctx.temperature, summary: ctx.weatherSummary, rainy: ctx.rainy, cold: ctx.cold },
+        workoutDone: ctx.workoutDone, highIntensityYesterday: ctx.highIntensityYesterday, recentCompletionRate: ctx.recentCompletionRate,
+        recentFeedback: ctx.feedback ? ctx.feedback(module).slice(-5) : [],
+      };
+      if (cfg.includePeriod) ctxSummary.period = { cycleDay: ctx.cycleDay, pain: ctx.pain, periodEarly: ctx.periodEarly, periodSevere: ctx.periodSevere };
+      else if (ctx.periodSevere && !(parsed && (parsed.periodHint || parsed.feel === 'period'))) ctxSummary.healthNote = '用户当前可能不适合高强度运动，请保守安排';
+    }
+    const skeleton = localPlan ? {
+      conclusion: localPlan.conclusion, reasons: localPlan.reasons, tasks: localPlan.tasks,
+      keyPrompts: localPlan.keyPrompts, safetyTips: localPlan.safetyTips,
+      alternatives: localPlan.alternatives, metrics: localPlan.metrics, details: localPlan.details,
+      recordFields: localPlan.recordFields,
+    } : null;
+    const prompt = `你是「个人智慧平台」的 DemandPlanEngine 方案生成器。请根据模块、用户需求、解析参数、上下文和本地规则骨架，生成更贴合、具体可执行的方案，并只返回严格 JSON（不要 markdown、不要解释）。
+模块：${module}
+用户原话：${String(demandText || '').trim() || '（无，按默认）'}
+解析参数：${JSON.stringify(parsed || {})}
+上下文摘要：${JSON.stringify(ctxSummary || {})}
+本地规则骨架（可优化措辞与细节，但不得违反硬规则）：${JSON.stringify(skeleton || {})}
+${_rulePromptFor((module === 'custom' && parsed && parsed.domain === 'teacher' && (parsed.lessonInputs || /幼儿园|学前|小学|初中|高中|大学|年级/.test(String(parsed.grade || '')))) ? 'lesson' : module, parsed || {})}
+JSON 结构（必须使用这些字段名）：
+{"parsed":{...},"conclusion":"引用具体参数的结论","reasons":["2~4条理由，结合用户输入与上下文"],"tasks":[{"title":"步骤/动作名","desc":"具体做法/示例/话术/组次","amountOrDuration":"时长或数量","tips":"要点","alternatives":["替代动作或版本"]}],"keyPrompts":["关键提问/执行话术"],"examples":["具体例子"],"safetyTips":["具体禁忌与边界"],"alternatives":[{"title":"同受众不同版本","desc":"","tips":[{"title":"","durationOrAmount":"","keyPoint":""}]}],"details":[{"heading":"","items":[""]}],"metrics":{"items":[{"label":"","value":""}]},"visualization":{"type":"tasks","title":"今日完成与近7天趋势","note":""},"recordFields":{"placeholder":"具体记录示例"}}
+只输出 JSON 本体。`;
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.apiKey },
+        body: JSON.stringify({ model: cfg.model || 'deepseek-chat', messages: [{ role: 'user', content: prompt }], temperature: 0.45, stream: false }),
+        signal: controller ? controller.signal : undefined,
+      });
+      if (!res.ok) return { ok: false, error: 'http' };
+      const json = await res.json();
+      const content = (json && json.choices && json.choices[0] && json.choices[0].message && json.choices[0].message.content) || '';
+      const m = content.match(/\{[\s\S]*\}/);
+      if (!m) return { ok: false, error: 'invalid' };
+      const obj = JSON.parse(m[0]);
+      const normalized = normalizeEnginePlan(obj, module, parsed || {}, ctx || {}, localPlan || {});
+      const ruleModule = (module === 'custom' && parsed && parsed.domain === 'teacher' && (parsed.lessonInputs || /幼儿园|学前|小学|初中|高中|大学|年级/.test(String(parsed.grade || '')))) ? 'lesson' : module;
+      const check = RuleValidator(ruleModule, normalized, parsed || {}, ctx || {});
+      if (!check.ok) return { ok: false, error: 'rule', issues: check.issues };
+      normalized.source = 'api';
+      normalized.aiModel = cfg.model || 'deepseek-chat';
+      normalized.parsed = Object.assign({}, normalized.parsed, { raw: (parsed && parsed.raw) || demandText || '' });
+      if (localPlan && localPlan.lookup && !normalized.lookup) normalized.lookup = localPlan.lookup;
+      return { ok: true, plan: normalized };
+    } catch (err) {
+      const isTimeout = err && (err.name === 'AbortError' || /abort/i.test(String(err.message || '')));
+      return { ok: false, error: isTimeout ? 'timeout' : 'network' };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /* ---------- 7. FeedbackAdapter：一句话微调 ---------- */
+  function FeedbackAdapter(module, currentParsed, feedbackText, state, ctx) {
+    const flags = parseFeedbackFlags(feedbackText);
+    const parsed = _safeJSONClone(currentParsed || {});
+    const cx = ctx || ContextResolver(state || {});
+    const history = Array.isArray(state && state.feedbackHistory) ? state.feedbackHistory : [];
+    parsed.feedback = Object.assign({}, parsed.feedback || {}, flags);
+
+    if (module === 'fitness') {
+      if (flags.gentle || flags.easier || flags.jointCare) parsed.gentle = true;
+      if (flags.gentle) parsed.feel = 'tired';
+      if (flags.easier) parsed.level = 'beginner';
+      if (flags.harder) { parsed.level = 'trained'; if (!cx.periodSevere && !cx.sleepLow && !flags.gentle && !flags.jointCare) parsed.gentle = false; parsed.harder = true; }
+      if (flags.minutes) parsed.minutes = String(flags.minutes);
+      else if (flags.shorter && !parsed.minutes) parsed.minutes = '10';
+      else if (flags.shorter) parsed.minutes = String(Math.max(8, Math.min(parseInt(parsed.minutes, 10) || 15, 10)));
+      if (flags.noEquipment) { parsed.equipment = 'none'; if (parsed.quiet === undefined) parsed.quiet = true; }
+      if (flags.indoor) parsed.quiet = true;
+      if (flags.alr || flags.lactose) { /* not relevant */ }
+      if (flags.jointCare) { parsed.jointCare = true; parsed.gentle = true; }
+      if (flags.variant) parsed.variant = (Number(parsed.variant) || 0) + 1;
+    } else if (module === 'meals') {
+      if (flags.lactose) {
+        parsed.lactose = true; parsed.allergies = Array.isArray(parsed.allergies) ? parsed.allergies.slice() : [];
+        if (!parsed.allergies.some(a => /乳糖|乳制品/.test(a))) parsed.allergies.push('乳糖');
+      }
+      if (flags.minutes) parsed.minutes = String(flags.minutes);
+      else if (flags.shorter) parsed.minutes = String(Math.max(8, Math.min(parseInt(parsed.minutes, 10) || 20, 15)));
+      if (flags.easier || flags.gentle) parsed.easier = true;
+      if (flags.variant) parsed.variant = (Number(parsed.variant) || 0) + 1;
+    } else if (module === 'sleep') {
+      if (flags.caffeine) parsed.caffeine = true;
+      if (flags.overwork) parsed.overwork = true;
+      if (flags.tired || flags.gentle) parsed.tired = true;
+      if (flags.insomnia) parsed.insomnia = true;
+      if (flags.shorter) parsed.quick = true;
+      if (flags.variant) parsed.variant = (Number(parsed.variant) || 0) + 1;
+    } else if (module === 'period') {
+      if (flags.pain != null) { parsed.pain = flags.pain; }
+      if (/痛|疼/.test(feedbackText) && flags.pain == null) parsed.pain = Math.max(Number(parsed.pain || 0), 6);
+      if (flags.gentle) parsed.severe = true, parsed.pain = Math.max(Number(parsed.pain || 0), 6);
+      if (flags.variant) parsed.variant = (Number(parsed.variant) || 0) + 1;
+      parsed.severe = !!(parsed.severe || (parsed.day != null && parsed.day <= 2) || Number(parsed.pain || 0) >= 6);
+    } else if (module === 'lesson') {
+      if (flags.easier || flags.gentle) parsed.easier = true;
+      if (flags.harder) parsed.harder = true;
+      if (flags.minutes) { parsed.minutes = flags.minutes; if (parsed.lessonInputs) parsed.lessonInputs.minutes = String(flags.minutes); }
+      else if (flags.shorter) { const m = Math.max(10, Math.round((parseInt(parsed.minutes, 10) || 40) * 0.8)); parsed.minutes = m; if (parsed.lessonInputs) parsed.lessonInputs.minutes = String(m); }
+      if (flags.game && parsed.lessonInputs) parsed.lessonInputs.method = '游戏化实物';
+      if (flags.variant) parsed.variant = (Number(parsed.variant) || 0) + 1;
+    } else {
+      if (flags.minutes) parsed.minutes = flags.minutes;
+      else if (flags.shorter) parsed.minutes = 8;
+      if (flags.noEquipment) parsed.noEquipment = true;
+      if (flags.lactose) parsed.lactose = true;
+      if (flags.gentle || flags.easier) parsed.gentle = true;
+      if (flags.harder) parsed.harder = true;
+      if (flags.indoor) parsed.indoor = true, parsed.quiet = true;
+      if (flags.variant) parsed.variant = (Number(parsed.variant) || 0) + 1;
+    }
+    return { parsed, flags, summary: flags.summary, historyItem: { module, text: flags.raw, at: todayKey() } };
+  }
+
+  /* ---------- 8. DailyMix：新的一天本地轻量微调（不调用 API） ---------- */
+  function DailyMixAdjust(entry, module, ctx, state) {
+    if (!entry || !entry.plan) return entry;
+    const today = todayKey();
+    if (entry.day === today) return entry;
+    const cx = ctx || ContextResolver(state || {});
+    let refreshed = null;
+    if (module === 'fitness' || module === 'meals' || module === 'sleep' || module === 'period' || module === 'lesson') {
+      try {
+        const parsed = Object.assign({}, entry.parsed || {});
+        // 清理一次性微调标记，避免每天重复叠加
+        delete parsed.feedback;
+        if (module === 'fitness') { parsed.gentle = !!(parsed.gentle && (parsed.feel === 'tired' || parsed.jointCare)); }
+        const local = PlanGenerator(module, parsed, cx, state || {}, entry.opts || {});
+        if (local) refreshed = normalizeEnginePlan(local, module, parsed, cx);
+      } catch (_) { refreshed = null; }
+    }
+    if (refreshed) {
+      refreshed.reasons = (refreshed.reasons || []).slice(0, 4);
+      refreshed.reasons.unshift(`今日微调（${today}）：已结合今日睡眠/经期/天气/昨日记录在本地刷新强度与提醒`);
+      refreshed.reasons = refreshed.reasons.slice(0, 4);
+      refreshed.source = 'local-daily';
+      entry.plan = refreshed;
+      entry.source = 'local-daily';
+    } else {
+      try {
+        const cp = _safeJSONClone(entry.plan);
+        cp.reasons = Array.isArray(cp.reasons) ? cp.reasons.slice(0, 4) : [];
+        const note = cx.sleepLow ? '昨晚睡眠不足 6h → 今天先做最轻的一步'
+          : cx.periodSevere ? '生理期不适 → 今天减量、优先休息'
+          : (cx.rainy || cx.cold) ? '天气变化 → 优先室内/保暖安排'
+          : '已根据今日状态刷新提醒并重排任务顺序';
+        cp.reasons.unshift(`今日微调（${today}）：${note}`);
+        cp.reasons = cp.reasons.slice(0, 4);
+        if ((cx.periodSevere || cx.sleepLow) && Array.isArray(cp.tasks)) {
+          const mins = (t) => { const mm = String(t.amountOrDuration || '').match(/(\d{1,3})/); return mm ? parseInt(mm[1], 10) : 99; };
+          cp.tasks = cp.tasks.slice().sort((a, b) => mins(a) - mins(b));
+        }
+        entry.plan = cp;
+        entry.source = entry.source === 'api' ? 'api-cached' : (entry.source || 'local-cached');
+      } catch (_) { /* 保持原方案 */ }
+    }
+    entry.day = today;
+    entry.dailyAdjustedAt = new Date().toISOString();
+    PlanCache.set(entry.key, entry);
+    return entry;
+  }
+
+  /* ---------- 9. 首页「今日三件要紧事」动态排序 ---------- */
+  function buildTodayMustDo(state) {
+    const s = state || {};
+    const cx = ContextResolver(s);
+    const today = todayKey();
+    const now = new Date();
+    const items = [];
+    (s.tasks || []).filter(t => !t.done).forEach(t => {
+      let score = 40 - (Number(t.priority) || 2) * 5;
+      let when = '';
+      if (t.dueAt) {
+        const d = new Date(t.dueAt);
+        const diffMin = (d - now) / 60000;
+        when = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+        if (diffMin < 0) score += 60; else if (diffMin <= 240) score += 35; else score += 15;
+      }
+      items.push({ title: t.title, subtitle: (when ? when + ' 截止 · ' : '') + ((Number(t.priority) || 2) === 1 ? '高优待办' : '待办事项'), module: 'tasks', reason: '待办', score });
+    });
+    (s.medicines || []).forEach(m => {
+      if (m.takenDates && m.takenDates[today]) return;
+      const [h, mm] = String(m.time || '08:00').split(':').map(Number);
+      const at = new Date(now.getFullYear(), now.getMonth(), now.getDate(), h || 8, mm || 0);
+      const diff = (at - now) / 60000;
+      items.push({ title: '服药：' + m.name, subtitle: (m.dose || '按医嘱') + ' · ' + (m.time || '08:00') + ' · 按时服药', module: 'medicine', reason: '按时服药', score: diff < 0 ? 56 : (diff <= 120 ? 42 : 20) });
+    });
+    if (cx.sleepLow) {
+      const sp = buildSleepPlan(s.sleep || {}, s);
+      items.push({ title: `午休 20 分钟 + 今晚 ${sp.bedTime} 提前上床`, subtitle: `昨晚仅睡 ${cx.sleepHours}h（<6h），今天别硬扛`, module: 'sleep', reason: '睡眠不足联动', score: 78 });
+    }
+    if (cx.periodSevere) {
+      items.push({ title: '经期舒缓：热敷小腹 + 温热补铁 + 垫上拉伸', subtitle: `周期第 ${cx.cycleDay || 1} 天${cx.pain >= 6 ? ' · 痛经 ' + cx.pain + '/10' : ''} · RPE≤4、无跳跃`, module: 'period', reason: '生理期硬规则', score: 72 });
+    } else if (cx.periodEarly) {
+      items.push({ title: '经期前 2 天：温热饮食 + 轻柔拉伸', subtitle: `周期第 ${cx.cycleDay} 天 · 避免跳跃和大重量`, module: 'period', reason: '生理期护理', score: 58 });
+    }
+    if (cx.periodActive && cx.cycleDay != null && cx.cycleDay <= 5) {
+      // 已由上面覆盖
+    }
+    if (!cx.workoutDone && !cx.periodSevere && !cx.sleepLow) {
+      items.push({ title: cx.occupationId === 'office' ? '起身活动 10 分钟 / 今日训练' : '今日训练 15 分钟', subtitle: '今天还没运动：先完成最小一组，别等有空', module: 'fitness', reason: '今日活动', score: 32 });
+    }
+    if (cx.todayHighIntensity) {
+      items.push({ title: '晚餐蛋白质略增 + 拉伸恢复', subtitle: '今天已完成高强度训练，给肌肉恢复留时间', module: 'meals', reason: '运动恢复联动', score: 46 });
+    }
+    const ml = (s.meals && s.meals.logs && s.meals.logs[today]) || {};
+    if (cx.hour >= 6 && cx.hour < 10 && !ml.breakfast) items.push({ title: '吃早餐：蛋白质 + 主食 + 果蔬', subtitle: '还没打卡早餐' + (cx.lactose ? ' · 避开牛奶乳制品' : ''), module: 'meals', reason: '三餐打卡', score: 38 });
+    if (cx.hour >= 11 && cx.hour < 14 && !ml.lunch) items.push({ title: '午餐：按现有食材选一道快手菜', subtitle: '还没打卡午餐' + (cx.lactose ? ' · 乳糖不耐已排除乳制品' : ''), module: 'meals', reason: '三餐打卡', score: 42 });
+    if (cx.hour >= 17 && cx.hour < 21 && !ml.dinner) items.push({ title: '晚餐：清淡高蛋白 + 蔬菜', subtitle: '还没打卡晚餐' + (cx.todayHighIntensity ? ' · 今天训练过，蛋白质略增' : ''), module: 'meals', reason: '三餐打卡', score: 38 });
+    if ((cx.rainy || cx.cold) && s.enabledModules && s.enabledModules.wardrobe) {
+      items.push({ title: cx.rainy ? '出门带伞 + 防风外套' : '降温加衣：外套 + 长裤', subtitle: `${cx.temperature}°C · ${(s.weather && s.weather.condition) || ''}`, module: 'wardrobe', reason: '天气联动', score: 44 });
+    }
+    if (s.occupationId === 'teacher' && s.enabledModules && s.enabledModules.work) {
+      const wp = buildWorkPlan(s.work || {});
+      if (wp.todaySlots && wp.todaySlots.length) items.push({ title: `今日 ${wp.todaySlots.length} 节课：提前 10 分钟检查课件教具`, subtitle: `第一节 ${wp.todaySlots[0].startStr} · ${wp.todaySlots[0].name} · 课间喝温水护嗓`, module: 'work', reason: '职业上下文', score: 50 });
+    }
+    if (s.occupationId === 'lawyer' && !items.some(x => x.module === 'tasks')) items.push({ title: '核对 1 个案件时间线与期限', subtitle: '打开案件梳理模块继续推进', module: 'custom:preset:case_timeline', reason: '职业上下文', score: 40 });
+    // 去重排序
+    items.sort((a, b) => b.score - a.score);
+    const seen = new Set();
+    const out = [];
+    for (const it of items) {
+      if (out.length >= 3) break;
+      if (seen.has(it.title)) continue;
+      seen.add(it.title);
+      out.push({ title: it.title, subtitle: it.subtitle, module: it.module, reason: it.reason });
+    }
+    const pads = [
+      { title: '喝一杯温水，写下今天最重要的一件事', subtitle: '给今天定一个清晰锚点', module: 'tasks', reason: '今日开启' },
+      { title: '看看今日天气与穿搭建议', subtitle: '出门前 10 秒确认', module: 'weather', reason: '日常提醒' },
+      { title: '睡前 30 分钟放下手机', subtitle: '为今晚睡眠做准备', module: 'sleep', reason: '日常提醒' },
+    ];
+    let pi = 0;
+    while (out.length < 3 && pi < pads.length) {
+      if (!seen.has(pads[pi].title)) { out.push(pads[pi]); seen.add(pads[pi].title); }
+      pi++;
+    }
+    return out;
+  }
+
+
   global.WisdomData = {
     MODULE_REGISTRY,
     MEAL_PLANS,
@@ -5835,6 +7524,25 @@
     OCCUPATION_MODULE_SPECS,
     generateOccupationModulePlan,
     goalToOccupationInputs,
+    DemandPlanEngine: {
+      ContextResolver,
+      IntentParser,
+      RuleValidator,
+      PlanGenerator,
+      FeedbackAdapter,
+      DailyMixAdjust,
+      parseFeedbackFlags,
+      PlanCache,
+      normalizeEnginePlan,
+      generateLocal,
+      generateWithAI,
+      buildTodayMustDo,
+      buildEngineLessonPlan,
+      buildEngineFitnessPlan,
+      buildEngineMealsPlan,
+      buildEngineSleepPlan,
+      buildEnginePeriodPlan,
+    },
     buildTaskBrief,
     buildSleepPlan,
     analyzeScreenSleep,
