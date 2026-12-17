@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#f2f5fb" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="个人智慧平台" />
+  <meta name="description" content="个人智慧平台 —— 以「今天」为中心的液态玻璃个人生活仪表盘（本地优先 · 隐私可控）。" />
+  <title>个人智慧平台 · Liquid Glass</title>
+  <link rel="icon" type="image/png" href="favicon.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon-180.png" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="stylesheet" href="styles.css?v=36" />
+  <script>
+    // 清理旧版 Flutter 残留的 Service Worker，避免老访客缓存到旧页面
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.getRegistrations().then(function (regs) {
+        regs.forEach(function (r) { r.unregister(); });
+      });
+    }
+  </script>
+  <link rel="stylesheet" href="cloud-ext.css" />
+  <link rel="stylesheet" href="workbench.css" />
+  <link rel="stylesheet" href="appearance.css" />
+</head>
+<body data-theme="light">
+  <!-- 动态极光画布：缓慢流动的柔和色斑 + 轻微鼠标光学视差 -->
+  <canvas id="aurora-canvas" aria-hidden="true"></canvas>
+  <div class="ambient-noise" aria-hidden="true"></div>
+  <!-- 粒子与光波纹特效画布（打卡烟花 / 极光水波 / 投喂光点） -->
+  <canvas id="fx-canvas" aria-hidden="true"></canvas>
+
+  <div class="app-shell">
+    <!-- 顶部全局工具条（桌面端显示快捷指令、主题切换、视图模式；移动端精简呈现） -->
+    <header class="topbar glass-pill">
+      <div class="topbar-brand">
+        <span class="brand-orb" aria-hidden="true"></span>
+        <span class="brand-name">个人智慧平台</span>
+        <span class="brand-badge">LOCAL-FIRST</span>
+      </div>
+
+      <button type="button" class="cmd-trigger" id="open-cmd-btn" title="快捷指令与全局记录 (Ctrl+K)">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <span class="cmd-trigger-text">快速记一笔、搜模块或问小智…</span>
+        <kbd class="kbd">Ctrl K</kbd>
+      </button>
+
+      <div class="topbar-actions">
+        <button type="button" class="icon-pill-btn" id="sound-toggle-btn" title="开启/关闭微交互水滴音效">
+          <svg class="ico" id="sound-icon-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a9 9 0 0 1 0 14"/></svg>
+          <svg class="ico hidden" id="sound-icon-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" x2="16" y1="9" y2="15"/><line x1="16" x2="22" y1="9" y2="15"/></svg>
+        </button>
+        <button type="button" class="icon-pill-btn" id="demo-reset-btn" title="演示数据 / 重置选项">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.9 5.8L20 10.7l-6.1 1.9L12 18.5l-1.9-5.9L4 10.7l6.1-1.9L12 3z"/></svg>
+          <span class="hide-sm">示例数据</span>
+        </button>
+        <button type="button" class="icon-pill-btn" id="theme-toggle-btn" title="白天模式 / 夜间模式切换">
+          <svg class="ico" id="theme-icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/></svg>
+          <svg class="ico hidden" id="theme-icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- 主内容区域：5 个核心 Tab 视图（今天 / 小智 / 模块 / 回顾 / 我的） -->
+    <main class="main-stage" id="main-stage">
+      <section class="tab-view active" id="view-today" aria-label="今天"></section>
+      <section class="tab-view" id="view-ai" aria-label="小智"></section>
+      <section class="tab-view" id="view-modules" aria-label="模块"></section>
+      <section class="tab-view" id="view-review" aria-label="回顾"></section>
+      <section class="tab-view" id="view-settings" aria-label="我的"></section>
+    </main>
+
+    <!-- 底部悬浮液态玻璃导航 Dock -->
+    <nav class="glass-dock" aria-label="主导航">
+      <div class="dock-inner">
+        <button type="button" class="dock-item active" data-tab="today">
+          <span class="dock-pill">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="4"/><path d="M8 2v4M16 2v4M3 10h18"/><circle cx="12" cy="15" r="2" fill="currentColor" stroke="none"/></svg>
+          </span>
+          <span class="dock-label">今天</span>
+        </button>
+        <button type="button" class="dock-item" data-tab="ai">
+          <span class="dock-pill">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16z"/></svg>
+          </span>
+          <span class="dock-label">小智</span>
+        </button>
+        <button type="button" class="dock-item" data-tab="modules">
+          <span class="dock-pill">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="8" height="8" rx="2.5"/><rect x="13" y="3" width="8" height="8" rx="2.5"/><rect x="3" y="13" width="8" height="8" rx="2.5"/><rect x="13" y="13" width="8" height="8" rx="2.5"/></svg>
+          </span>
+          <span class="dock-label">模块</span>
+        </button>
+        <button type="button" class="dock-item" data-tab="review">
+          <span class="dock-pill">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 7v5l3 2"/></svg>
+          </span>
+          <span class="dock-label">回顾</span>
+        </button>
+        <button type="button" class="dock-item" data-tab="settings">
+          <span class="dock-pill">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>
+          </span>
+          <span class="dock-label">我的</span>
+        </button>
+      </div>
+    </nav>
+  </div>
+
+  <!-- 通用抽屉 / 模态详情容器 -->
+  <div class="modal-backdrop hidden" id="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal-sheet glass-card" id="modal-sheet">
+      <div class="modal-head">
+        <div class="modal-title-wrap" id="modal-title-wrap"></div>
+        <button type="button" class="modal-close" id="modal-close-btn" aria-label="关闭">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal-body" id="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- 全局快捷指令面板 (Ctrl+K) -->
+  <div class="cmd-backdrop hidden" id="cmd-backdrop" role="dialog" aria-modal="true" aria-label="快捷指令">
+    <div class="cmd-box glass-card">
+      <div class="cmd-input-row">
+        <svg class="ico cmd-search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input type="text" id="cmd-input" placeholder="输入“买牛奶”回车快添待办，或输入模块名 / 问小智…" autocomplete="off" />
+        <kbd class="kbd">ESC</kbd>
+      </div>
+      <div class="cmd-list" id="cmd-list"></div>
+    </div>
+  </div>
+
+  <!-- 轻提示 Toast -->
+  <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
+
+  <!-- 活的「小智」液态玻璃伴生小桌宠 -->
+  <div class="pet-root" id="pet-root" aria-label="小智伴生精灵"></div>
+
+  <!-- 心流专注护幕 (Zen Focus Curtain) -->
+  <div class="zen-backdrop hidden" id="zen-backdrop" role="dialog" aria-modal="true" aria-label="心流专注模式"></div>
+
+  <!-- 4-7-8 助眠呼吸解压球 -->
+  <div class="zen-backdrop hidden" id="breath-backdrop" role="dialog" aria-modal="true" aria-label="呼吸解压引导"></div>
+
+  <!-- 隐藏文件选择器：用于恢复备份 -->
+  <input type="file" id="backup-file-input" accept=".wplat,.json,application/json" class="hidden" />
+
+  <script defer src="data.js?v=36"></script>
+  <script defer src="cloud-pre.js"></script>
+  <script defer src="app.js?v=36"></script>
+  <script defer src="cloud-config.js"></script>
+  <script defer src="cloud-ext.js"></script>
+  <script defer src="workbench.js"></script>
+  <script defer src="guide.js"></script>
+  <script defer src="gen-diff.js"></script>
+  <script defer src="smart.js"></script>
+  <script defer src="appearance.js"></script>
+</body>
+</html>
