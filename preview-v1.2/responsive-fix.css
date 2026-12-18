@@ -1,0 +1,206 @@
+/* 紧急响应式布局修复：设置行左右结构、控件宽度与全局防挤压 */
+.setting-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  min-width: 0;
+}
+.setting-row > .setting-text,
+.setting-row .setting-text {
+  flex: 1 1 240px;
+  min-width: 200px;
+  max-width: 100%;
+  min-height: 0;
+  word-break: normal;
+  overflow-wrap: break-word;
+  line-height: 1.5;
+}
+.setting-row > .setting-text .setting-title,
+.setting-row > .setting-text .setting-sub,
+.setting-text .setting-title,
+.setting-text .setting-sub {
+  overflow-wrap: break-word;
+  word-break: normal;
+  line-height: 1.5;
+}
+/* 下拉框：桌面端自动宽度，不抢占左侧文案空间 */
+.setting-row select,
+.setting-row select.wr-auth-input,
+.setting-row select.wr-smart-select,
+.setting-row .wr-smart-select,
+select.wr-smart-select {
+  width: auto !important;
+  min-width: 140px;
+  max-width: 220px;
+  flex: 0 0 auto;
+  font-size: 13px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+}
+.setting-row > select,
+.setting-row > .wr-smart-select-wrap {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 140px;
+  max-width: 220px;
+}
+.wr-smart-select-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 140px;
+  max-width: 220px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.wr-smart-select-wrap .wr-smart-select {
+  width: 100% !important;
+  min-width: 140px;
+  max-width: 100%;
+}
+.setting-row > .wr-pz-switch,
+.setting-row > .glass-switch,
+.setting-row > .soft-tag,
+.setting-row > .mini-chip-btn,
+.setting-row > .glass-btn,
+.setting-row > .order-btn,
+.setting-row > .wr-auth-btn {
+  flex: 0 0 auto;
+}
+.setting-row > .wr-pz-inline,
+.setting-row > .wr-pz-accents,
+.setting-row > .wr-pz-reset-btns,
+.setting-row > .wr-bg-options,
+.setting-row > .wr-layout-options,
+.setting-row > .wr-app-dyn-btns,
+.setting-row > .wr-fx-controls,
+.setting-row > .wr-style-controls,
+.setting-row > .wr-style-details,
+.setting-row > .theme-swatches {
+  flex: 1 1 280px;
+  min-width: 0;
+  max-width: 100%;
+}
+.setting-row > .wr-appearance-block { align-items: flex-start; }
+/* 复杂控件组内部换行 */
+.wr-bg-options, .wr-layout-options, .wr-pz-accents, .wr-pz-reset-btns,
+.wr-app-dyn-btns, .wr-fx-controls, .wr-style-controls, .wr-style-details,
+.theme-swatches, .wr-pz-inline, .wr-pz-reset-btns, .wr-row {
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+/* 设置项内普通输入框不与文案争抢；表单字段内的全宽输入保持原样 */
+.setting-row > input[type="text"],
+.setting-row > input[type="number"],
+.setting-row > input[type="search"] {
+  width: auto;
+  min-width: 140px;
+  max-width: 260px;
+  flex: 0 1 220px;
+}
+/* 防止任意容器造成中文单字竖排 */
+.setting-text, .sorg-result-main, .mc-custom-row-main, .sorg-profile-info,
+.wr-home-focus .wr-home-primary-title, .wr-home-primary-sub, .wr-pet-plus-main,
+.wr-hub-tpl-main, .wr-auth-field {
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+/* 长控件、卡片和弹层在窄容器内不越界 */
+.setting-row > *, .setting-row .wr-pz-inline > *, .setting-row .row > * {
+  min-width: 0;
+}
+.wr-pz-section .wr-pz-accents,
+.wr-pz-section .wr-pz-reset-btns { justify-content: flex-start; }
+
+@media (max-width: 720px) {
+  .setting-row {
+    align-items: flex-start;
+    gap: 8px 10px;
+  }
+  .setting-row > .setting-text,
+  .setting-row .setting-text {
+    flex: 1 1 220px;
+    min-width: 180px;
+  }
+}
+
+@media (max-width: 560px) {
+  .setting-row {
+    align-items: stretch;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  /* 手机端：标题/说明在上，复杂控件独占一行 */
+  .setting-row > .setting-text,
+  .setting-row .setting-text {
+    flex: 1 1 100%;
+    min-width: 0;
+    width: 100%;
+  }
+  .setting-row > select,
+  .setting-row > .wr-smart-select-wrap,
+  .setting-row select.wr-auth-input,
+  .setting-row select.wr-smart-select,
+  .setting-row .wr-smart-select,
+  .setting-row > input[type="text"],
+  .setting-row > input[type="number"],
+  .setting-row > input[type="search"] {
+    flex: 1 1 100%;
+    width: 100% !important;
+    min-width: 0;
+    max-width: 100% !important;
+  }
+  .wr-smart-select-wrap { width: 100%; max-width: 100%; }
+  .setting-row > .wr-pz-inline,
+  .setting-row > .wr-pz-accents,
+  .setting-row > .wr-pz-reset-btns,
+  .setting-row > .wr-bg-options,
+  .setting-row > .wr-layout-options,
+  .setting-row > .wr-app-dyn-btns,
+  .setting-row > .wr-fx-controls,
+  .setting-row > .wr-style-controls,
+  .setting-row > .wr-style-details,
+  .setting-row > .theme-swatches {
+    flex: 1 1 100%;
+  }
+  .setting-row > .glass-switch,
+  .setting-row > .wr-pz-switch,
+  .setting-row > .soft-tag,
+  .setting-row > .glass-btn,
+  .setting-row > .mini-chip-btn {
+    align-self: flex-start;
+  }
+  .wr-bg-option, .wr-layout-card { flex: 1 1 132px; }
+}
+
+/* 任何下拉/弹层表单里的控件不超过父级 */
+dialog select, .mc-modal select, #modal-backdrop select, .wr-auth-mask select {
+  max-width: 100%;
+}
+
+/* 顶栏在手机端保持全部必要操作可达且不越界 */
+@media (max-width: 680px) {
+  .topbar { gap: 6px; padding: 6px 8px 6px 10px; min-width: 0; }
+  .topbar-brand { flex: 0 0 auto; gap: 6px; }
+  .brand-name { font-size: 13px; }
+  .cmd-trigger { min-width: 0; padding: 6px 8px; }
+  .cmd-trigger-text { display: none; }
+  .cmd-trigger .kbd { display: none; }
+  .topbar-actions { gap: 3px; flex: 0 0 auto; min-width: 0; }
+  .topbar-actions .icon-pill-btn { width: 34px; min-width: 34px; height: 32px; padding: 0; justify-content: center; flex: 0 0 34px; }
+  .topbar-actions .icon-pill-btn .ico { width: 16px; height: 16px; }
+  .topbar-actions #wr-profile-entry-btn { display: none; }
+  .wr-sync-chip { max-width: 62px; padding: 4px 6px; font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 62px; }
+  .dock-inner { min-width: 0; max-width: 100%; }
+  .dock-item { min-width: 0; }
+  .glass-dock { max-width: calc(100vw - 16px); }
+}
+@media (max-width: 380px) {
+  .brand-name { font-size: 12px; }
+  .topbar-actions .icon-pill-btn { width: 32px; min-width: 32px; flex-basis: 32px; }
+  .wr-sync-chip { max-width: 54px; flex-basis: 54px; }
+}

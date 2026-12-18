@@ -1,0 +1,119 @@
+/* 阶段三：手机端信息层级清晰化（360/390/430，桌面保持现有布局） */
+.sorg-profile-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--glass-bg, rgba(255, 255, 255, .84));
+  border: 1px solid var(--glass-hairline, rgba(15, 23, 42, .10));
+  min-width: 0;
+}
+.sorg-profile-avatar {
+  flex: 0 0 auto;
+  width: 38px; height: 38px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  font-size: 18px;
+  background: color-mix(in srgb, var(--accent, #0e7490) 10%, transparent);
+}
+.sorg-profile-info { flex: 1 1 auto; min-width: 0; }
+.sorg-profile-name { font-size: 14.5px; font-weight: 750; color: var(--text-primary, #102a3a); overflow-wrap: anywhere; }
+.sorg-profile-sub { margin-top: 2px; font-size: 11.5px; line-height: 1.45; color: var(--text-tertiary, #6b7785); overflow-wrap: anywhere; }
+
+.ai-context-details summary {
+  min-height: 38px;
+  display: flex;
+  align-items: center;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--text-secondary, #52606d);
+  cursor: pointer;
+}
+.ai-context-details[open] summary { margin-bottom: 6px; }
+.ai-quick-prompts { display: flex; flex-direction: column; gap: 6px; }
+.ai-quick-title { font-size: 12px; font-weight: 700; color: var(--text-secondary, #52606d); }
+.ai-quick-btn { justify-content: flex-start; padding: 8px 11px; text-align: left; min-height: 38px; }
+
+@media (max-width: 860px) {
+  .ai-layout { display: flex; flex-direction: column; gap: 12px; }
+  .ai-chat-card { order: 1; width: 100%; height: auto; min-height: 380px; max-height: calc(100dvh - 190px); }
+  .ai-side { order: 2; width: 100%; padding: 13px 14px; gap: 10px; }
+  .ai-chat-head { padding: 12px 14px; }
+  .ai-messages { padding: 12px 14px; gap: 10px; }
+  .ai-messages .msg-row { max-width: 92%; }
+  .msg-bubble { overflow-wrap: anywhere; }
+}
+
+@media (max-width: 430px) {
+  .glass-card { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+  .page-title-block { margin-bottom: 12px; }
+  .page-title-block h1 { font-size: 22px; line-height: 1.25; }
+  .page-title-block p { font-size: 12.5px; line-height: 1.55; }
+
+  /* 今天：日期/称呼 → 今日重点 → 快速记录 → 最多一条续接 */
+  #view-today .home-slim { gap: 10px; }
+  .home-head { gap: 0; padding-top: 0; }
+  .home-date-line { gap: 6px 8px; align-items: center; }
+  .home-date { font-size: 26px; }
+  .home-weekday { font-size: 13px; }
+  .home-quick-guide-btn { min-height: 30px; padding: 4px 8px; font-size: 11.5px; }
+  .home-greeting-btn { min-height: 36px; padding: 4px 2px; font-size: 13px; }
+  .home-focus-card { padding: 13px 14px !important; border-radius: 16px; box-shadow: none !important; }
+  .home-focus-title { font-size: 19px; margin-top: 6px; }
+  .home-focus-meta { font-size: 12.5px; margin-top: 5px; }
+  .home-focus-foot { margin-top: 10px; gap: 8px; }
+  .home-quick-btn { min-height: 58px; border-radius: 14px; box-shadow: none !important; }
+  .home-quick-sub { font-size: 11.5px; line-height: 1.45; }
+  .home-followups { gap: 8px; }
+  .home-follow-row { min-height: 48px; border-radius: 12px; }
+  .wr-home-focus { padding: 12px 13px; border-radius: 16px; box-shadow: none !important; }
+  .wr-home-focus .wr-home-focus-title { font-size: 14px; }
+  .wr-home-focus .wr-home-primary-title { font-size: 16px; line-height: 1.4; }
+  .wr-home-focus .wr-home-primary-sub, .wr-home-focus .wr-home-primary-note { font-size: 12px; line-height: 1.5; }
+  .wr-home-focus .wr-home-primary-btn, .wr-home-more-summary { min-height: 42px; }
+  .wr-focus-entry-card { border-radius: 14px; box-shadow: none !important; }
+
+  /* 模块：我的模块列表更易读、操作按钮不拥挤 */
+  .mc-custom-list { max-height: 176px; overflow-y: auto; overflow-x: hidden; flex-direction: column; }
+  .mc-custom-row { padding: 8px 9px; gap: 6px; }
+  .mc-custom-row-title { font-size: 13.5px; }
+  .mc-custom-row-sub { font-size: 11.5px; line-height: 1.5; }
+  .mc-custom-row-actions { gap: 5px; width: 100%; justify-content: flex-start; }
+  .mc-custom-row-actions .mc-small-btn, .mc-custom-row-actions .order-btn { min-height: 34px; padding: 5px 9px; font-size: 12px; }
+  .mc-enabled-row { padding: 7px 8px; }
+  .mc-enabled-actions .mini-chip-btn, .mc-enabled-actions .order-btn { min-height: 34px; }
+
+  /* 小智：对话卡片优先，快捷建议少量排列 */
+  .ai-chat-card { border-radius: 16px; min-height: 370px; max-height: calc(100dvh - 182px); }
+  .ai-chat-head .mini-chip-btn { min-height: 34px; padding: 5px 10px; }
+  .ai-input-bar { padding: 10px 12px; gap: 8px; }
+  .ai-input-bar .glass-input { min-height: 40px; }
+  .ai-input-bar .glass-btn { min-height: 40px; padding: 8px 14px !important; }
+  .ai-side { border-radius: 16px; }
+  .ai-quick-btn { min-height: 42px; }
+
+  /* 回顾：摘要清晰，列表限高滚动，长文本收起 */
+  #view-review .review-page { display: flex; flex-direction: column; gap: 10px; }
+  .review-card { padding: 13px 14px !important; border-radius: 16px !important; box-shadow: none !important; }
+  .review-card-title { font-size: 15.5px; }
+  .review-card-sub { font-size: 11.5px; }
+  .review-evening-summary { gap: 6px; }
+  .review-chip { font-size: 11.5px; padding: 4px 8px; }
+  .review-focus-list { max-height: 204px; overflow-y: auto; overflow-x: hidden; padding-right: 2px; }
+  .review-tl-list { max-height: 204px; overflow-y: auto; overflow-x: hidden; padding-right: 2px; margin-top: 8px; }
+  .review-focus-title, .review-tl-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+  .review-focus-meta { font-size: 11px; line-height: 1.45; }
+  .review-card-actions { margin-top: 10px; }
+  .review-card-actions .glass-btn { min-height: 40px; }
+
+  /* 我的：顶部资料入口 + 分类与搜索 */
+  .sorg-profile-top { padding: 9px 10px; border-radius: 13px; }
+  .sorg-profile-avatar { width: 34px; height: 34px; font-size: 16px; }
+  .sorg-profile-name { font-size: 14px; }
+  .sorg-profile-top .mc-small-btn { min-height: 34px; padding: 5px 9px; font-size: 12px; }
+  .sorg-search-box { min-height: 40px; }
+  .sorg-cat-toggle { min-height: 44px; }
+  .sorg-rows .setting-row .glass-btn, .sorg-rows .setting-row .mini-chip-btn { min-height: 34px; }
+}

@@ -1,0 +1,83 @@
+/* 小智设置确认卡片 */
+.ai-setting-msg-row {
+  align-items: stretch;
+  margin-top: -2px;
+}
+.ai-setting-card {
+  width: min(100%, 520px);
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--glass-bg-solid, #fff);
+  border: 1px solid color-mix(in srgb, var(--accent, #0e7490) 24%, var(--glass-hairline, rgba(15, 23, 42, .10)));
+  box-shadow: 0 4px 14px rgba(15, 23, 42, .07);
+  color: var(--text-primary, #102a3a);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.ai-set-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.ai-set-card-title { font-size: 13px; font-weight: 750; }
+.ai-set-status {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: color-mix(in srgb, var(--accent, #0e7490) 10%, transparent);
+  color: #0e6d86;
+  white-space: nowrap;
+}
+.ai-set-status-applied { color: #157a5e; background: rgba(21, 122, 94, .12); }
+.ai-set-status-cancelled, .ai-set-status-failed { color: #9a3412; background: rgba(234, 88, 12, .12); }
+.ai-set-status-undone { color: var(--text-secondary, #52606d); background: rgba(100, 116, 139, .12); }
+.ai-set-list {
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ai-set-list li {
+  padding: 5px 7px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--accent, #0e7490) 4%, transparent);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.ai-set-label { font-weight: 700; }
+.ai-set-arrow { color: var(--text-tertiary, #6b7785); margin: 0 2px; }
+.ai-set-statusline {
+  margin: 0 0 7px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-secondary, #52606d);
+}
+.ai-set-text { margin: 0 0 7px; font-size: 12.5px; line-height: 1.6; color: var(--text-secondary, #52606d); }
+.ai-set-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.ai-set-btn {
+  min-height: 36px;
+  padding: 6px 12px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.ai-set-btn:focus-visible { outline: 2px solid var(--accent, #0e7490); outline-offset: 2px; }
+.ai-setting-guidance { border-style: dashed; box-shadow: none; }
+.wr-agent-messages .ai-setting-card-wrap { margin-top: 6px; }
+.wr-agent-messages .ai-setting-card { width: 100%; }
+
+@media (max-width: 430px) {
+  .ai-setting-card { padding: 9px 10px; }
+  .ai-set-list li { font-size: 12px; }
+  .ai-set-actions .ai-set-btn { flex: 1 1 auto; }
+}

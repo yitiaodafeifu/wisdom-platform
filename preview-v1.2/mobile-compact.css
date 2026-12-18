@@ -1,0 +1,365 @@
+/* 全 App 手机端紧凑化与使用效率（阶段1起，后续阶段继续追加） */
+
+/* ---------- 今天：紧凑行与首屏 ---------- */
+#view-today .home-slim { gap: 8px; }
+.home-focus-card { padding: 12px 14px !important; border-radius: 16px; }
+.home-focus-title { font-size: 18px; line-height: 1.35; margin-top: 4px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.home-focus-meta { font-size: 12px; line-height: 1.45; margin-top: 3px; }
+.home-focus-foot { margin-top: 8px; }
+.home-focus-btn { min-height: 42px !important; padding: 7px 14px; }
+.home-quick-btn { min-height: 56px !important; padding: 9px 12px; border-radius: 14px; }
+.home-quick-title { font-size: 14px; }
+.home-quick-sub { font-size: 11.5px; line-height: 1.4; }
+.home-compact-row { padding: 0 !important; overflow: hidden; border-radius: 14px !important; min-width: 0; }
+.home-compact-hit { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 8px 12px; border: 0; border-radius: inherit; background: transparent; color: var(--text-primary, #102a3a); font: inherit; text-align: left; cursor: pointer; min-width: 0; }
+.home-compact-hit:hover { background: color-mix(in srgb, var(--accent, #0e7490) 4%, transparent); }
+.home-compact-hit:focus-visible { outline: 2px solid var(--accent, #0e7490); outline-offset: -2px; }
+.home-compact-icon { flex: 0 0 32px; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 10px; background: color-mix(in srgb, var(--accent, #0e7490) 10%, transparent); color: var(--accent, #0e7490); font-size: 16px; font-weight: 700; }
+.home-compact-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.home-compact-main strong { font-size: 13.5px; line-height: 1.35; font-weight: 720; color: var(--text-primary, #102a3a); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.home-compact-main > span { font-size: 11.5px; line-height: 1.4; color: var(--text-secondary, #52606d); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.home-compact-meta { flex: 0 1 auto; max-width: 38%; font-size: 11px; line-height: 1.35; color: var(--text-tertiary, #6b7785); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.home-compact-arrow { flex: 0 0 auto; font-size: 18px; line-height: 1; color: var(--text-tertiary, #8a97a6); }
+.home-weather-hit { gap: 8px; }
+.home-weather-glyph { background: color-mix(in srgb, var(--accent, #0e7490) 10%, transparent); }
+.home-weather-city { font-size: 13.5px; }
+.home-weather-oneinfo { font-size: 11.5px; }
+.home-weather-temp { flex: 0 0 auto; font-size: 24px; line-height: 1; font-weight: 760; letter-spacing: -.5px; color: var(--text-primary, #102a3a); }
+.home-mood-card, .home-smart-card { padding: 0 !important; gap: 0 !important; }
+.home-weather-card { display: block !important; }
+.home-followups { gap: 6px; }
+.home-followups[hidden] { display: none !important; }
+.home-follow-row { min-height: 46px; padding: 7px 10px; border-radius: 13px; }
+.home-follow-sub { font-size: 11px; }
+.home-follow-icon { width: 28px; height: 28px; flex-basis: 28px; font-size: 14px; }
+
+/* 横屏/矮屏：优先露出今日重点和记一笔，不隐藏核心信息 */
+@media (max-height: 540px) and (min-width: 600px) {
+  .topbar { top: 4px; margin-bottom: 8px; padding-top: 4px !important; padding-bottom: 4px !important; min-height: 0; }
+  .topbar-actions .icon-pill-btn { height: 30px; }
+  #view-today { padding-top: 2px !important; padding-bottom: 2px !important; }
+  #view-today .home-slim { gap: 4px; }
+  #view-today .home-head { flex-direction: row; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 2px 10px; padding-top: 0; }
+  .home-date-line { gap: 4px 6px; }
+  #view-today .home-date { font-size: 19px; }
+  #view-today .home-weekday { font-size: 12px; }
+  #view-today .home-quick-guide-btn { min-height: 28px; padding: 2px 7px; font-size: 10.5px; }
+  #view-today .home-greeting-btn { min-height: 28px; padding: 2px 2px; font-size: 12px; }
+  .home-focus-card { padding: 5px 10px !important; border-radius: 12px !important; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; align-items: center; }
+  .home-focus-head { grid-column: 1 / -1; margin-bottom: 0; }
+  .home-focus-title { grid-column: 1 / -1; font-size: 15px; margin-top: 0; -webkit-line-clamp: 1; }
+  .home-focus-meta { grid-column: 1; font-size: 10.5px; margin-top: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .home-focus-foot { grid-column: 2; grid-row: 3 / span 2; margin-top: 0; align-self: center; }
+  .home-focus-source { display: none; }
+  .home-focus-btn { min-height: 34px !important; padding: 4px 10px; font-size: 11.5px; }
+  #wr-why-recommend, .wr-why-inline-btn { min-height: 28px; margin: 0 2px; padding: 3px 6px; font-size: 10.5px; }
+  .home-quick-btn { min-height: 42px !important; padding: 4px 10px !important; gap: 8px; }
+  .home-quick-icon { width: 30px; height: 30px; font-size: 15px; }
+  .home-quick-sub { font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .home-compact-hit { min-height: 44px; padding: 4px 10px; }
+  .home-compact-icon { width: 28px; height: 28px; flex-basis: 28px; font-size: 14px; }
+  .home-weather-temp { font-size: 19px; }
+  .home-follow-row { min-height: 38px; padding: 4px 9px; }
+}
+
+/* ---------- 模块一级页：短行入口，创建置顶 ---------- */
+#view-modules .wb-head { margin-bottom: 6px; }
+#view-modules .wb-title { font-size: 22px; }
+#view-modules .wb-sub { font-size: 12px; margin-top: 2px; line-height: 1.45; }
+#view-modules .wb-search-row { margin-bottom: 8px; }
+#view-modules #wb-search-input { min-height: 42px; }
+.mc-hub { gap: 8px; }
+.mc-hub-list-compact { border-radius: 14px; }
+.mc-hub-list-compact .mc-entry { min-height: 54px; padding: 7px 10px; gap: 10px; }
+.mc-hub-list-compact .mc-entry-icon { width: 32px; height: 32px; border-radius: 9px; }
+.mc-hub-list-compact .mc-entry-icon .mc-svg { width: 18px; height: 18px; }
+.mc-hub-list-compact .mc-entry-title { font-size: 14.5px; line-height: 1.3; }
+.mc-hub-list-compact .mc-entry-sub { font-size: 11.5px; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mc-hub-list-compact .mc-entry-value { flex: 0 1 auto; max-width: 38%; font-size: 11.5px; white-space: nowrap; }
+.mc-hub-list-compact .mc-entry-arrow { font-size: 18px; }
+.mc-hub-quick-hint { margin: 0 4px; font-size: 11.5px; line-height: 1.45; color: var(--text-tertiary, #6b7785); }
+.mc-entry:active { background: color-mix(in srgb, var(--accent, #0e7490) 7%, transparent); }
+
+@media (max-height: 540px) and (min-width: 600px) {
+  #view-modules { padding-top: 1px !important; padding-bottom: 2px !important; }
+  #view-modules .wb-head { margin-bottom: 1px; }
+  #view-modules .wb-title { font-size: 18px; }
+  #view-modules .wb-sub { display: none; }
+  #view-modules .wb-search-row { margin-bottom: 3px; }
+  #view-modules #wb-search-input { min-height: 38px; height: 38px; }
+  .mc-hub-list-compact { display: grid; grid-template-columns: 1fr 1fr; }
+  .mc-hub-list-compact .mc-entry { min-height: 48px; padding: 4px 9px; border-bottom: 1px solid var(--glass-hairline, rgba(15,23,42,.07)); border-right: 1px solid var(--glass-hairline, rgba(15,23,42,.07)); }
+  .mc-hub-list-compact .mc-entry:nth-child(2n) { border-right: 0; }
+  .mc-hub-list-compact .mc-entry:nth-last-child(-n+2) { border-bottom: 0; }
+  .mc-hub-list-compact .mc-entry-sub { display: none; }
+  .mc-hub-quick-hint { display: none; }
+  .mc-page-head { min-height: 36px; margin-bottom: 0; }
+  .mc-page-title { font-size: 19px; margin: 0 2px; }
+  .mc-page-sub { margin-bottom: 4px; font-size: 11.5px; }
+  .mc-tool-create { padding: 8px !important; gap: 5px !important; }
+  .mc-tool-create .mc-tool-create-sub { font-size: 10.5px; line-height: 1.4; }
+  .mc-tool-create .mc-tool-create-title { font-size: 13px; }
+  .mc-tool-create .mc-tool-examples { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; }
+  .mc-tool-create .mc-tool-examples .mini-chip-btn { flex: 0 0 auto; }
+  .mc-tool-create .mc-input-desc { min-height: 62px; height: 62px; }
+  .mc-tool-create-actions .glass-btn { min-height: 40px; }
+  .mc-create-card .mc-manual-divider { margin-top: 8px; padding-top: 6px; font-size: 11px; }
+}
+
+/* 触控命中区（关键可交互控件不小于 44px；紧凑视觉仍保留） */
+#wr-qc-sheet .glass-btn, #wr-qc-sheet button, .wr-qc-sheet .glass-btn, .wr-qc-sheet button { min-height: 44px; }
+.wr-qc-input-row .glass-btn, .wr-qc-input-row button { min-height: 44px; }
+.mc-hub-list-compact .mc-entry { min-height: 52px; }
+
+/* ---------- 阶段2：天气详情紧凑化 + 图表按需切换 ---------- */
+.wr-weather-workbench { gap: 8px; }
+.wr-weather-overview { padding: 9px 10px !important; gap: 6px !important; margin-bottom: 0 !important; }
+.wr-weather-now { gap: 8px; }
+.wr-weather-now-temp { font-size: 30px; }
+.wr-weather-now-side { gap: 2px; }
+.wr-weather-now-line { font-size: 11.5px; line-height: 1.45; }
+.wr-weather-next { padding: 6px 8px; gap: 1px; }
+.wr-weather-next strong { font-size: 11px; }
+.wr-weather-next span { font-size: 12px; }
+.wr-weather-meta { gap: 4px; }
+.wr-weather-meta .mc-tag { font-size: 10.5px; padding: 2px 6px; }
+.wr-weather-section { gap: 6px; }
+.wr-weather-section-head h4 { font-size: 12.5px; }
+.wr-weather-date-section .wr-weather-hint { display: none; }
+.wr-weather-dates { padding: 1px 1px 3px; }
+.wr-weather-date { min-height: 44px; padding: 4px 9px; min-width: 58px; }
+.wr-weather-day-card { padding: 7px 9px; gap: 2px; }
+.wr-weather-day-line { font-size: 11.5px; line-height: 1.45; }
+.wr-weather-toolbar-inline { padding: 0 1px; gap: 6px; }
+.wr-weather-toolbar-inline .mini-chip-btn { min-height: 40px; }
+.wr-weather-next-action { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; padding: 2px 0 0; }
+.wr-weather-next-action .glass-btn { min-height: 44px; padding: 6px 12px; font-size: 12.5px; }
+.wr-weather-next-action .wr-weather-hint { font-size: 10.5px; }
+.wr-weather-hours { padding: 1px 1px 5px; gap: 5px; overflow-y: hidden !important; touch-action: pan-x pan-y; overscroll-behavior-x: contain; }
+.wr-weather-hour { width: 66px; min-width: 66px; padding: 6px 3px; gap: 1px; min-height: 84px; }
+.wr-wh-time { font-size: 11px; }
+.wr-wh-icon { font-size: 16px; }
+.wr-wh-cond { font-size: 10px; }
+.wr-wh-temp { font-size: 15px; }
+.wr-wh-meta { font-size: 9.5px; }
+.wr-weather-hour-detail { padding: 8px 9px; }
+.wr-weather-hour-detail-head { font-size: 12px; margin-bottom: 2px; }
+.wr-wh-detail-line { font-size: 11.5px; line-height: 1.5; color: var(--text-primary, #102a3a); overflow-wrap: anywhere; }
+.wr-wh-detail-more summary { min-height: 38px; display: flex; align-items: center; cursor: pointer; font-size: 11.5px; color: var(--text-secondary, #52606d); }
+.wr-wh-detail-more[open] summary { margin-bottom: 5px; }
+.wr-wh-detail-more .wr-weather-hour-fields { gap: 5px; }
+.wr-wh-detail-more .wr-wh-field { padding: 5px 6px; }
+.wr-weather-chart-block { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.wr-weather-chart-tabs { display: flex; gap: 5px; overflow-x: auto; overflow-y: hidden; padding: 1px 0; -webkit-overflow-scrolling: touch; touch-action: pan-x pan-y; }
+.wr-weather-chart-tab { flex: 0 0 auto; min-height: 44px; padding: 6px 12px; border-radius: 11px; border: 1px solid var(--glass-hairline, rgba(15,23,42,.12)); background: transparent; color: var(--text-secondary, #52606d); font: inherit; font-size: 12px; cursor: pointer; }
+.wr-weather-chart-tab.active { border-color: var(--accent, #0e7490); background: color-mix(in srgb, var(--accent, #0e7490) 10%, transparent); color: var(--text-primary, #102a3a); font-weight: 700; }
+.wr-weather-chart-panel[hidden] { display: none !important; }
+.wr-weather-chart-panel .wr-weather-chart-card { padding: 8px; border-radius: 12px; }
+.wr-weather-chart-panel .wr-chart { gap: 4px; }
+.wr-weather-chart-panel .wr-chart-summary { font-size: 11px; line-height: 1.5; max-height: 3.2em; overflow: hidden; }
+.wr-weather-more-suggestions { border: 1px solid var(--glass-hairline, rgba(15,23,42,.1)); border-radius: 12px; padding: 0 9px; background: color-mix(in srgb, var(--text-secondary, #52606d) 3%, transparent); }
+.wr-weather-more-suggestions > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-size: 12.5px; font-weight: 650; color: var(--text-primary, #102a3a); }
+.wr-weather-more-suggestions-body { padding: 0 0 8px; }
+.wr-weather-suggestions { gap: 6px; }
+.wr-weather-suggestion { padding: 8px 9px; gap: 4px; }
+.wr-weather-suggestion p { font-size: 12px; line-height: 1.5; }
+.wr-weather-sug-foot .mini-chip-btn { min-height: 44px; }
+.wr-weather-chart-panel .wr-chart-scroll { touch-action: pan-x pan-y; overscroll-behavior-x: contain; }
+.wr-weather-chart-panel .wr-line-point { touch-action: manipulation; }
+
+/* ---------- 阶段2：模块智能详情紧凑化（核心操作前置；图表按需展开） ---------- */
+.wr-mi-panel { padding: 10px !important; gap: 7px !important; }
+.wr-mi-head { gap: 6px; align-items: center; }
+.wr-mi-eyebrow { display: none; }
+.wr-mi-title { font-size: 15px; margin-top: 0; }
+.wr-mi-sub { font-size: 11px; line-height: 1.45; }
+.wr-mi-mode button { min-height: 36px; padding: 3px 9px; font-size: 11.5px; }
+.wr-mi-overview { gap: 6px; }
+.wr-mi-stat { padding: 7px 8px; border-radius: 11px; gap: 1px; }
+.wr-mi-stat-label { font-size: 10px; }
+.wr-mi-stat-value { font-size: 16px; }
+.wr-mi-stat-sub { font-size: 10px; line-height: 1.4; }
+.wr-mi-focus { padding: 6px 8px; gap: 1px; }
+.wr-mi-focus-label { font-size: 10.5px; }
+.wr-mi-focus span:last-child { font-size: 12px; line-height: 1.5; }
+.wr-mi-actions { gap: 6px; }
+.wr-mi-actions .glass-btn, .wr-mi-actions .mini-chip-btn { min-height: 42px; padding: 5px 10px; font-size: 12px; }
+.wr-mi-chart-block { padding: 8px; gap: 5px; border-radius: 12px; }
+.wr-mi-trend-head { gap: 4px; }
+.wr-mi-panel .wr-range-tab { min-height: 36px; padding: 4px 8px; font-size: 11.5px; }
+.wr-mi-panel .wr-date-btn { width: 36px; height: 36px; min-height: 36px; }
+.wr-mi-panel .wr-chart-title { font-size: 12px; }
+.wr-mi-panel .wr-chart-summary { font-size: 11px; line-height: 1.5; }
+.wr-mi-chart-caption { font-size: 10.5px; line-height: 1.45; }
+.wr-mi-point-detail { min-height: 28px; padding: 5px 7px; font-size: 11.5px; line-height: 1.45; }
+.wr-mi-explain { padding: 7px 8px; border-radius: 11px; }
+.wr-mi-explain strong { font-size: 11.5px; margin-bottom: 2px; }
+.wr-mi-explain ul { gap: 2px; padding-left: 15px; }
+.wr-mi-explain li { font-size: 11.5px; line-height: 1.5; }
+.wr-mi-details { padding-top: 8px; gap: 7px; }
+.wr-mi-sub-card { padding: 8px; border-radius: 11px; gap: 5px; }
+.wr-mi-record-item { padding: 6px 8px; font-size: 11.5px; line-height: 1.45; }
+.wr-mi-record-list { gap: 5px; }
+.wr-mi-grid-2 { gap: 7px; }
+.wr-mi-chart-block .wr-chart-scroll { touch-action: pan-x pan-y; overscroll-behavior-x: contain; }
+.wr-mi-next-task { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 8px 9px; border-radius: 11px; border: 1px solid color-mix(in srgb, var(--accent, #0e7490) 24%, transparent); background: color-mix(in srgb, var(--accent, #0e7490) 6%, transparent); min-width: 0; }
+.wr-mi-next-task-text { flex: 1 1 160px; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.wr-mi-next-task-text span { font-size: 10.5px; color: var(--text-tertiary, #6b7785); }
+.wr-mi-next-task-text strong { font-size: 12.5px; line-height: 1.45; color: var(--text-primary, #102a3a); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.wr-mi-next-task .glass-btn { min-height: 40px; padding: 5px 11px; font-size: 12px; }
+@media (max-width: 430px) {
+  .wr-mi-mode button { min-height: 44px; padding: 4px 10px; }
+  .wr-mi-panel .wr-range-tab { min-height: 44px; padding: 4px 10px; }
+  .wr-mi-panel .wr-date-btn { width: 44px; height: 44px; }
+  .wr-mi-actions .glass-btn, .wr-mi-actions .mini-chip-btn { min-height: 44px; }
+  .wr-mi-next-task .glass-btn { min-height: 44px; }
+}
+
+/* ---------- 阶段3：小智对话优先、我的、回顾与新手指引 ---------- */
+#view-ai .ai-layout { gap: 10px; }
+.ai-chat-card { border-radius: 16px; }
+.ai-chat-head { padding: 9px 12px; gap: 8px; }
+.ai-chat-head > div > div:first-child { font-size: 14px !important; }
+.ai-chat-head > div > div:last-child { font-size: 11px !important; line-height: 1.45; }
+.ai-messages { padding: 10px 12px; gap: 10px; }
+.ai-input-bar { padding: 8px 10px; gap: 7px; flex-wrap: nowrap; background: var(--glass-bg, rgba(255,255,255,.86)); border-radius: 0 0 16px 16px; }
+.ai-input-bar .glass-input { min-height: 44px; padding: 8px 12px; min-width: 0; flex: 1 1 auto; }
+.ai-input-bar .glass-btn { min-height: 44px !important; padding: 8px 14px !important; }
+.ai-side { padding: 10px 12px; gap: 8px; border-radius: 16px; }
+.ai-side .ai-context-details { margin: 0; }
+.ai-side .ai-context-details summary { min-height: 40px; font-size: 12px; padding: 4px 0; }
+.ai-quick-prompts { gap: 5px; }
+.ai-quick-btn { min-height: 44px !important; padding: 6px 10px; font-size: 12px; }
+.ai-side > .glass-card, .ai-side .glass-btn[data-action="go-settings"] { min-height: 44px; }
+@media (max-width: 860px) {
+  .ai-chat-card { min-height: 340px; max-height: calc(100dvh - 170px); }
+}
+@media (max-height: 600px) {
+  .ai-chat-card { min-height: 0 !important; height: calc(100dvh - 175px) !important; max-height: none !important; }
+  .ai-messages { min-height: 0; }
+  .ai-input-bar { position: sticky; bottom: 0; z-index: 2; }
+}
+@media (max-height: 540px) {
+  #view-ai { padding-top: 2px !important; padding-bottom: 2px !important; }
+  .ai-layout { gap: 6px !important; }
+  .ai-chat-head { padding: 6px 10px; }
+  .ai-messages { padding: 7px 10px; gap: 7px; }
+  .ai-input-bar { padding: 6px 8px; }
+  .ai-side { padding: 8px 10px; gap: 6px; }
+}
+
+/* 我的：一级只保留标题 + 必要当前值；解释进入二级页 */
+#pc-hub .pc-entry-sub { display: none; }
+#pc-hub .pc-entry { min-height: 52px; padding: 8px 11px; gap: 10px; }
+#pc-hub .pc-entry-icon { width: 32px; height: 32px; border-radius: 9px; }
+#pc-hub .pc-entry-icon .pc-svg { width: 17px; height: 17px; }
+#pc-hub .pc-entry-value { flex: 0 1 auto; max-width: 42%; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#pc-hub .pc-entry-arrow { font-size: 18px; }
+.pc-group { margin-bottom: 10px; }
+.pc-group-title { margin-bottom: 4px; }
+.pc-search-wrap { margin-bottom: 8px; }
+.pc-page .setting-row { padding: 8px 10px; gap: 8px; }
+.pc-page .setting-row .setting-sub { font-size: 11.5px; line-height: 1.45; }
+.pc-page .setting-row .setting-title { font-size: 13.5px; }
+.pc-page .setting-row select, .pc-page .setting-row .wr-auth-input, .pc-page .setting-row .glass-input { min-width: 92px; max-width: 100%; min-height: 40px; }
+.pc-page .pc-page-summary { margin-bottom: 8px; padding: 7px 10px; font-size: 12px; }
+.pc-page .pc-page-title { font-size: 20px; margin-bottom: 2px; }
+.pc-page .pc-page-sub { margin-bottom: 6px; }
+@media (max-width: 430px) {
+  #pc-hub .pc-entry { min-height: 52px; }
+  .pc-page .setting-row { flex-wrap: wrap; align-items: flex-start; }
+  .pc-page .setting-row select, .pc-page .setting-row .wr-auth-input, .pc-page .setting-row .glass-input { width: 100%; min-width: 0; }
+  .pc-entry-value { max-width: 38%; font-size: 11.5px; }
+}
+@media (min-width: 900px) {
+  .pc-page .setting-row select, .pc-page .setting-row .wr-auth-input { min-width: 128px; }
+}
+
+/* 回顾：摘要先行，时间线按日期展开 */
+#view-review .review-page { gap: 9px; padding-bottom: 8px; }
+.review-glance { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 2px; }
+.review-glance .review-chip { font-size: 11.5px; padding: 4px 8px; }
+.review-card { padding: 11px 12px !important; border-radius: 16px !important; }
+.review-card-head { gap: 6px; }
+.review-card-icon { width: 30px; height: 30px; flex-basis: 30px; border-radius: 10px; font-size: 14px; }
+.review-card-title { font-size: 14.5px; }
+.review-card-sub { font-size: 11px; line-height: 1.4; }
+.review-evening-summary { gap: 5px; margin-top: 7px; }
+.review-focus-block { margin-top: 8px; }
+.review-sub-title { margin-bottom: 4px; }
+.review-focus-list { gap: 5px; }
+.review-focus-item, .review-tl-btn { padding: 6px 8px; min-height: 44px; }
+.review-tl-list { margin-top: 7px; gap: 5px; max-height: 204px; overflow-y: auto; overflow-x: hidden; }
+.review-tl-group { list-style: none; }
+.review-date-group { border: 1px solid var(--glass-hairline, rgba(15,23,42,.1)); border-radius: 11px; background: color-mix(in srgb, var(--text-secondary, #52606d) 3%, transparent); overflow: hidden; }
+.review-date-summary { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 6px 9px; cursor: pointer; list-style: none; font-size: 12px; font-weight: 650; color: var(--text-primary, #102a3a); }
+.review-date-summary::-webkit-details-marker { display: none; }
+.review-date-count { font-size: 10.5px; font-weight: 600; color: var(--text-secondary, #52606d); }
+.review-date-toggle { margin-left: auto; font-size: 10.5px; font-weight: 500; color: var(--text-tertiary, #6b7785); }
+.review-tl-sublist { list-style: none; margin: 0; padding: 0 5px 5px; display: flex; flex-direction: column; gap: 4px; }
+.review-tl-btn { border-color: transparent; background: var(--glass-bg, rgba(255,255,255,.66)); }
+.review-card-actions { margin-top: 8px; }
+.review-action-btn { min-height: 44px; padding: 8px 14px; }
+
+/* 阶段4：上下文下一步按钮 */
+.ct-next-draft { align-self: flex-start; min-height: 40px; margin-top: 2px; }
+@media (max-width: 430px) { .ct-next-draft { min-height: 44px; } }
+
+/* 最终优化：创建结果下一步与详情触控目标 */
+.mc-create-result .glass-btn, .mc-create-result-actions .glass-btn { min-height: 44px; }
+@media (max-width: 430px) {
+  .mc-x-btn { width: 44px; height: 44px; min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
+  .wr-mi-mode button { min-width: 46px; min-height: 44px; padding: 4px 12px; }
+  .mct-field-row .mini-chip-btn { min-height: 44px; }
+  .mct-field-row label, .ct-check, .wr-fb-check { min-height: 44px; }
+  .mct-field-row input[type="checkbox"], .ct-form-field input[type="checkbox"] { width: 18px; height: 18px; flex: 0 0 18px; }
+}
+
+/* 创建模块：示例单行横向滑动，保证 360px 首屏可见输入与生成按钮 */
+@media (max-width: 560px) {
+  .mc-tool-examples { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; padding-bottom: 2px; }
+  .mc-tool-examples .mini-chip-btn { flex: 0 0 auto; white-space: nowrap; }
+}
+
+/* 最终 V1.2：移动端触控目标补齐（重点按钮 ≥44px） */
+@media (max-width: 430px) {
+  .home-focus-btn { min-height: 44px !important; padding: 7px 14px; }
+  #wr-why-recommend, .wr-why-inline-btn { min-height: 44px; padding: 4px 6px; }
+  .home-continue-btn { min-height: 44px; padding: 8px 14px; }
+  .home-continue-hide { min-height: 44px; padding: 6px 6px; }
+  .ai-side .ai-context-details summary { min-height: 44px; }
+  .ai-chat-card [data-action="clear-ai"] { min-height: 44px; padding: 6px 10px; }
+}
+@media (max-width: 430px) {
+  .wr-weather-toolbar .mini-chip-btn { min-height: 44px; padding: 6px 10px; }
+  .wr-wh-detail-more summary { min-height: 44px; display: flex; align-items: center; }
+  .wr-mi-panel .wr-range-tab { min-width: 44px; }
+}
+.ai-chat-card [data-action="clear-ai"] { white-space: nowrap; flex: 0 0 auto; }
+
+/* 最终 V1.2：其余可见移动端控件触控目标 ≥44px */
+@media (max-width: 430px) {
+  .review-card-actions .review-action-btn { min-height: 44px; }
+  .wr-pz-accent-btn { min-height: 44px; padding: 8px 11px; }
+  .pc-jump-btn { min-height: 44px; padding: 7px 10px; }
+  .theme-swatch { min-height: 44px; padding: 8px 12px; }
+  .wr-guide-close { width: 44px; height: 44px; min-width: 44px; min-height: 44px; }
+  .detail-section > summary, details.detail-section > summary { min-height: 44px; display: flex; align-items: center; }
+  .glass-switch { width: 50px; height: 44px; min-height: 44px; background: transparent !important; border-radius: 999px; }
+  .glass-switch::before { content: ""; position: absolute; left: 0; right: 0; top: 9px; height: 26px; border-radius: 999px; background: rgba(27, 33, 56, 0.16); transition: background 0.22s ease; }
+  body[data-theme="dark"] .glass-switch::before { background: rgba(255, 255, 255, 0.18); }
+  .glass-switch.on::before { background: var(--accent-grad); }
+  .glass-switch::after { top: 12px; left: 3px; }
+  .glass-switch.on::after { transform: translateX(24px); }
+  .check-box { position: relative; width: 44px; height: 44px; border: 0; border-radius: 0; background: transparent; color: transparent; }
+  .check-box::before { content: ""; width: 22px; height: 22px; border-radius: 6px; border: 1.8px solid var(--text-tertiary); box-sizing: border-box; display: block; }
+  .check-box.checked { background: transparent; border-color: transparent; color: transparent; }
+  .check-box.checked::before { background: var(--accent-grad); border-color: transparent; }
+  .check-box.checked::after { content: "✓"; position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-size: 13px; font-weight: 750; line-height: 1; }
+  .check-box > svg { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 13px !important; height: 13px !important; color: #fff; }
+}
+@media (max-width: 430px) { .check-box.checked:has(svg)::after { display: none; } }
+@media (max-width: 430px) {
+  .custom-details > summary, .detail-section summary { min-height: 44px; display: flex; align-items: center; }
+  .filter-pill { min-height: 44px; min-width: 44px; padding: 8px 12px; }
+}
