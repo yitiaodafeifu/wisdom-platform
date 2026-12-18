@@ -548,24 +548,6 @@
       if (t.closest('#wr-why-open-mem')) { e.preventDefault(); mask.remove(); openModal(); }
     });
   }
-  function injectWhyButton() {
-    try {
-      var focus = document.getElementById('wr-today-focus');
-      if (!focus || !focus.parentNode) return;
-      if (document.getElementById('wr-why-recommend')) return;
-      var btn = document.createElement('button');
-      btn.type = 'button'; btn.id = 'wr-why-recommend'; btn.className = 'wr-why-inline-btn';
-      btn.textContent = '💡 为什么推荐这个';
-      btn.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); openWhyModal(btn); });
-      focus.parentNode.insertBefore(btn, focus.nextSibling);
-    } catch (_) {}
-  }
-  try {
-    var mo = new MutationObserver(function () { injectWhyButton(); });
-    mo.observe(document.body, { childList: true, subtree: true });
-  } catch (_) {}
-  injectWhyButton();
-
   /* ---------------- 对话输入拦截（小智页与智能体面板） ---------------- */
   function appendAiReply(container, userText, reply) {
     if (!container) return;
